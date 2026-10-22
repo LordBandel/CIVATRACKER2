@@ -1,0 +1,42 @@
+:root {
+  --ink: #1d2a2f;
+  --muted: #5e6f75;
+  --line: #d5dde0;
+  --bg: #f3f6f7;
+  --road: #0f6b5c;
+  --signal: #e8a317;
+  --err: #b3261e;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-columns: 340px 1fr; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+.panel { background: var(--bg); border-right: 1px solid var(--line); overflow-y: auto; padding: 1rem; }
+header h1 { margin: 0; }
+header p { margin: .3rem 0 .6rem; color: var(--muted); }
+h2 { font-size: 1rem; margin: 1.2rem 0 .5rem; }
+.conexion { font-size: .8rem; padding: .15rem .55rem; border-radius: 99px; }
+.conexion.on { background: #d6f0e8; color: var(--road); }
+.conexion.off { background: #f6dcda; color: var(--err); }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: .6rem .7rem; border: 1px solid var(--line); background: #fff; margin-bottom: .4rem; cursor: pointer; border-left: 4px solid var(--line); }
+li:hover, li:focus-visible { border-left-color: var(--signal); outline: none; }
+li.activa { border-left-color: var(--road); }
+li strong { display: block; }
+li small { color: var(--muted); }
+.ayuda { margin: 0 0 .6rem; color: var(--muted); font-size: .85rem; }
+.form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
+.form input, .form select { width: 100%; padding: .45rem; border: 1px solid var(--line); font: inherit; color: var(--ink); background: #fff; }
+.fila { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+button { width: 100%; padding: .6rem; border: 0; background: var(--road); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #0b5448; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--signal); outline-offset: 1px; }
+#mensaje { min-height: 1.2rem; font-size: .85rem; }
+#mensaje.ok { color: var(--road); }
+#mensaje.error { color: var(--err); }
+#mapa { height: 100%; }
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; }
+  #mapa { order: -1; }
+  .panel { border-right: 0; border-top: 1px solid var(--line); }
+}
+.logo { display: block; height: 30px; width: auto; }

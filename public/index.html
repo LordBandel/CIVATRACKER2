@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CIVA · Rastreo de encomiendas</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside class="panel">
+    <header>
+      <h1><img src="/img/logo.png" alt="CIVA" class="logo"></h1>
+      <p>Rastreo de encomiendas</p>
+      <span id="estado-conexion" class="conexion off">Desconectado</span>
+    </header>
+
+    <section>
+      <h2>Encomiendas</h2>
+      <ul id="lista"></ul>
+    </section>
+
+    <section>
+      <h2>Registrar posición de prueba</h2>
+      <p class="ayuda">Haz clic en el mapa para rellenar las coordenadas.</p>
+      <div class="form">
+        <label>Token Bearer<input id="token" type="password" autocomplete="off"></label>
+        <label>Encomienda<select id="codigo"></select></label>
+        <div class="fila">
+          <label>Latitud<input id="lat" type="number" step="any" placeholder="-6.7714"></label>
+          <label>Longitud<input id="lng" type="number" step="any" placeholder="-79.8400"></label>
+        </div>
+        <div class="fila">
+          <label>Velocidad (km/h)<input id="velocidad" type="number" value="0" min="0"></label>
+          <label>Rumbo (°)<input id="rumbo" type="number" value="0" min="0" max="360"></label>
+        </div>
+        <button id="enviar" type="button">Enviar posición</button>
+        <p id="mensaje" role="status"></p>
+      </div>
+    </section>
+  </aside>
+
+  <main id="mapa" aria-label="Mapa de encomiendas"></main>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
