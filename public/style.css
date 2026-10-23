@@ -59,8 +59,9 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.auth-card h2 { color: var(--civa-secondary); margin: 0; font-size: 1.4rem; text-transform: uppercase; letter-spacing: 1px; }
-.auth-card p.subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 0.5rem 0; }
+/* Estilos de los Títulos de Login */
+.auth-card h2 { color: var(--ink); margin: 0; font-size: 1.6rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+.auth-card p.subtitle { color: var(--muted); font-size: 0.9rem; margin: 0 0 0.5rem 0; font-weight: 500; }
 
 .enlace-auth { font-size: 0.85rem; color: var(--muted); margin-top: 0.5rem; }
 .enlace-auth a { color: var(--civa-primary); text-decoration: none; font-weight: 600; transition: color 0.2s; }
@@ -118,12 +119,12 @@ li strong { display: block; font-size: 0.9rem; }
 li small { color: var(--muted); }
 
 .form { display: flex; flex-direction: column; gap: 0.8rem; text-align: left; }
-.form label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+.form label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--ink); }
 
 /* Cajas de texto con el color rosado claro de la imagen */
 .form input, .form select { 
   width: 100%; 
-  padding: 0.7rem 0.8rem; 
+  padding: 0.8rem 1rem; 
   border: 1px solid transparent; 
   border-radius: 8px; 
   font: inherit; 
@@ -131,6 +132,8 @@ li small { color: var(--muted); }
   background: var(--input-bg); 
   transition: all 0.2s; 
 }
+
+.form input::placeholder { color: #a18b96; }
 
 .form input:focus, .form select:focus { 
   outline: none; 
@@ -151,13 +154,13 @@ li small { color: var(--muted); }
 /* Botones con el color Fucsia brillante de la imagen */
 button { 
   width: 100%; 
-  padding: 0.75rem; 
+  padding: 0.85rem; 
   border: none; 
   border-radius: 8px; 
   background: var(--civa-primary); 
   color: #fff; 
   font: inherit; 
-  font-weight: 600; 
+  font-weight: 700; 
   cursor: pointer; 
   transition: background 0.2s, transform 0.1s; 
   box-shadow: 0 4px 10px rgba(230, 0, 126, 0.25); 
