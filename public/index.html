@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CIVA · Rastreo y Logística</title>
+  <title>CIVA Cargo · Rastreo y Logística</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <!-- Enlace a tu archivo CSS externo -->
   <link rel="stylesheet" href="/style.css">
@@ -12,26 +12,27 @@
 
   <!-- PANTALLA DE INICIO DE SESIÓN Y REGISTRO -->
   <div id="login-overlay">
+    
     <!-- TARJETA: INICIAR SESIÓN -->
     <div class="auth-card" id="card-login">
-      <h2>CIVA</h2>
-      <p class="subtitle">Ingrese sus credenciales para acceder</p>
+      <h2>CIVA CARGO</h2>
+      <p class="subtitle">INGRESE LOS DATOS</p>
       <div class="form">
         <label>Usuario
-          <input id="login-user" type="text" placeholder="Ej. admin o cliente" autocomplete="off">
+          <input id="login-user" type="text" placeholder="Ingrese su usuario" autocomplete="off">
         </label>
         
         <!-- Campo con Ojito -->
-        <label>Contraseña
+        <label>Clave Secreta
           <div class="password-container">
-            <input id="login-pass" type="password" placeholder="••••••••" autocomplete="off">
+            <input id="login-pass" type="password" placeholder="Ingrese su clave" autocomplete="off">
             <span class="toggle-password" onclick="togglePassword('login-pass', this)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
             </span>
           </div>
         </label>
         
-        <button id="btn-login" type="button">Iniciar Sesión</button>
+        <button id="btn-login" type="button">Consultar</button>
         <p id="login-msg" style="color: var(--err); font-size: 0.8rem; margin: 0; text-align: center;"></p>
         
         <p class="enlace-auth">¿No tienes cuenta? <a href="#" id="link-registro">Regístrate aquí</a></p>
@@ -40,8 +41,8 @@
 
     <!-- TARJETA: CREAR CUENTA -->
     <div class="auth-card" id="card-registro" style="display: none;">
-      <h2>Crear Cuenta</h2>
-      <p class="subtitle">Únete a CIVA para rastrear envíos</p>
+      <h2>CIVA CARGO</h2>
+      <p class="subtitle">CREAR CUENTA</p>
       <div class="form">
         <label>Nombre Completo
           <input id="reg-nombre" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
@@ -51,9 +52,9 @@
         </label>
         
         <!-- Campo con Ojito -->
-        <label>Contraseña
+        <label>Clave Secreta
           <div class="password-container">
-            <input id="reg-pass" type="password" placeholder="••••••••" autocomplete="off">
+            <input id="reg-pass" type="password" placeholder="Ingrese su clave" autocomplete="off">
             <span class="toggle-password" onclick="togglePassword('reg-pass', this)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
             </span>
@@ -71,7 +72,7 @@
   <!-- PANEL LATERAL PRINCIPAL -->
   <aside class="panel">
     <header>
-      <h1><img src="/img/logo.png" alt="CIVA" class="logo"></h1>
+      <h1><img src="/img/logo.png" alt="CIVA Cargo" class="logo"></h1>
       <p>Panel de Rastreo y Logística</p>
       <span id="estado-conexion" class="conexion off">Desconectado</span>
     </header>
