@@ -3,115 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CIVA Cargo · Rastreo y Logística</title>
-  <!-- Rutas relativas corregidas -->
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="style.css">
+  <title>CIVA · Rastreo de encomiendas</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-
-  <!-- PANTALLA DE INICIO DE SESIÓN Y REGISTRO -->
-  <div id="login-overlay">
-    
-    <!-- TARJETA: INICIAR SESIÓN -->
-    <div class="auth-card" id="card-login">
-      <h2>CIVA CARGO</h2>
-      <p class="subtitle">INGRESE LOS DATOS</p>
-      <div class="form">
-        <label>Usuario
-          <input id="login-user" type="text" placeholder="Ingrese su usuario" autocomplete="off">
-        </label>
-        
-        <!-- Campo con Ojito -->
-        <label>Clave Secreta
-          <div class="password-container">
-            <input id="login-pass" type="password" placeholder="Ingrese su clave" autocomplete="off">
-            <span class="toggle-password" onclick="togglePassword('login-pass', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </span>
-          </div>
-        </label>
-        
-        <button id="btn-login" type="button">Consultar</button>
-        <p id="login-msg" style="color: var(--err); font-size: 0.8rem; margin: 0; text-align: center;"></p>
-        
-        <p class="enlace-auth">¿No tienes cuenta? <a href="#" id="link-registro">Regístrate aquí</a></p>
-      </div>
-    </div>
-
-    <!-- TARJETA: CREAR CUENTA -->
-    <div class="auth-card" id="card-registro" style="display: none;">
-      <h2>CIVA CARGO</h2>
-      <p class="subtitle">CREAR CUENTA</p>
-      <div class="form">
-        <label>Nombre Completo
-          <input id="reg-nombre" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
-        </label>
-        <label>Usuario o Correo
-          <input id="reg-user" type="text" placeholder="Ej. jperez@correo.com" autocomplete="off">
-        </label>
-        
-        <!-- Campo con Ojito -->
-        <label>Clave Secreta
-          <div class="password-container">
-            <input id="reg-pass" type="password" placeholder="Ingrese su clave" autocomplete="off">
-            <span class="toggle-password" onclick="togglePassword('reg-pass', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </span>
-          </div>
-        </label>
-        
-        <button id="btn-registro" type="button">Crear Cuenta</button>
-        <p id="reg-msg" style="color: var(--err); font-size: 0.8rem; margin: 0; text-align: center;"></p>
-        
-        <p class="enlace-auth">¿Ya tienes cuenta? <a href="#" id="link-login">Inicia sesión</a></p>
-      </div>
-    </div>
-  </div>
-
-  <!-- PANEL LATERAL PRINCIPAL -->
   <aside class="panel">
     <header>
-      <h1><img src="img/logo.png" alt="CIVA Cargo" class="logo"></h1>
-      <p>Panel de Rastreo y Logística</p>
+      <h1><img src="/img/logo.png" alt="CIVA" class="logo"></h1>
+      <p>Rastreo de encomiendas</p>
       <span id="estado-conexion" class="conexion off">Desconectado</span>
     </header>
 
     <section>
-      <h2>Consulta de Encomienda</h2>
-      <p class="ayuda">Ingresa tu código de seguimiento para ubicar tu envío.</p>
-      <div class="form">
-        <label>Código de Seguimiento
-          <input id="input-buscar-codigo" type="text" placeholder="Ej. ENC-1029" autocomplete="off">
-        </label>
-        <button id="btn-buscar-cliente" type="button">Consultar</button>
-        <div id="resultado-busqueda-cliente" class="resultado-box"></div>
-      </div>
-    </section>
-
-    <section>
-      <h2>Encomiendas en Ruta</h2>
+      <h2>Encomiendas</h2>
       <ul id="lista"></ul>
     </section>
 
     <section>
-      <h2>Registrar Posición (GPS)</h2>
-      <p class="ayuda">Haz clic en el mapa para autocompletar las coordenadas.</p>
+      <h2>Registrar posición de prueba</h2>
+      <p class="ayuda">Haz clic en el mapa para rellenar las coordenadas.</p>
       <div class="form">
-        
-        <!-- Campo Token con Ojito -->
-        <label>Token Bearer
-          <div class="password-container">
-            <input id="token" type="password" autocomplete="off" placeholder="••••••••••••">
-            <span class="toggle-password" onclick="togglePassword('token', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </span>
-          </div>
-        </label>
-        
-        <label>Encomienda
-          <select id="codigo"></select>
-        </label>
+        <label>Token Bearer<input id="token" type="password" autocomplete="off"></label>
+        <label>Encomienda<select id="codigo"></select></label>
         <div class="fila">
           <label>Latitud<input id="lat" type="number" step="any" placeholder="-6.7714"></label>
           <label>Longitud<input id="lng" type="number" step="any" placeholder="-79.8400"></label>
@@ -120,7 +34,7 @@
           <label>Velocidad (km/h)<input id="velocidad" type="number" value="0" min="0"></label>
           <label>Rumbo (°)<input id="rumbo" type="number" value="0" min="0" max="360"></label>
         </div>
-        <button id="enviar" type="button">Enviar Posición</button>
+        <button id="enviar" type="button">Enviar posición</button>
         <p id="mensaje" role="status"></p>
       </div>
     </section>
@@ -128,72 +42,8 @@
 
   <main id="mapa" aria-label="Mapa de encomiendas"></main>
 
-  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js"></script>
-
-  <!-- LÓGICA DE INTERFAZ -->
-  <script>
-    function togglePassword(inputId, iconElement) {
-      const input = document.getElementById(inputId);
-      if (input.type === "password") {
-        input.type = "text";
-        iconElement.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
-      } else {
-        input.type = "password";
-        iconElement.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-      }
-    }
-
-    const cardLogin = document.getElementById('card-login');
-    const cardRegistro = document.getElementById('card-registro');
-    
-    document.getElementById('link-registro').addEventListener('click', function(e) {
-      e.preventDefault();
-      cardLogin.style.display = 'none';
-      cardRegistro.style.display = 'flex';
-      document.getElementById('login-msg').textContent = ""; 
-    });
-
-    document.getElementById('link-login').addEventListener('click', function(e) {
-      e.preventDefault();
-      cardRegistro.style.display = 'none';
-      cardLogin.style.display = 'flex';
-      document.getElementById('reg-msg').textContent = ""; 
-    });
-
-    document.getElementById('btn-login').addEventListener('click', function() {
-      const usuario = document.getElementById('login-user').value.trim();
-      const pass = document.getElementById('login-pass').value.trim();
-      const msg = document.getElementById('login-msg');
-      if(usuario === "" || pass === "") {
-        msg.textContent = "Por favor, completa todos los campos.";
-        return;
-      }
-      if(usuario.length > 0 && pass.length > 0) {
-        document.getElementById('login-overlay').style.display = 'none';
-      }
-    });
-
-    document.getElementById('btn-registro').addEventListener('click', function() {
-      const nombre = document.getElementById('reg-nombre').value.trim();
-      const usuario = document.getElementById('reg-user').value.trim();
-      const pass = document.getElementById('reg-pass').value.trim();
-      const msg = document.getElementById('reg-msg');
-      if(nombre === "" || usuario === "" || pass === "") {
-        msg.style.color = "var(--err)";
-        msg.textContent = "Por favor, completa todos los campos.";
-        return;
-      }
-      msg.style.color = "var(--success)";
-      msg.textContent = "¡Cuenta creada! Redirigiendo al login...";
-      setTimeout(() => {
-        cardRegistro.style.display = 'none';
-        cardLogin.style.display = 'flex';
-        document.getElementById('login-user').value = usuario; 
-        msg.textContent = ""; 
-      }, 1500);
-    });
-  </script>
+  <script src="/app.js"></script>
 </body>
 </html>
