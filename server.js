@@ -32,6 +32,12 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '10kb' }));
 
+const { sessionMiddleware, loginRouter, requireAdmin } = require('./src/login');
+app.use(express.urlencoded({ extended: false }));
+app.use(sessionMiddleware);
+app.use(loginRouter);   // /login y /logout
+app.use(requireAdmin);  // desde aquí, todo exige admin
+
 // Archivos estáticos (Leaflet se sirve local desde node_modules) 
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules/leaflet/dist')));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -45,6 +51,11 @@ const server = useSSL
   : http.createServer(app);
 
 const io = new Server(server);
+io.engine.use(sessionMiddleware);
+io.use((socket, next) => {
+  const u = socket.request.session && socket.request.session.user;
+  u && u.rol === 'ADMIN' ? next() : next(new Error('404'));
+});
 io.on('connection', (socket) => {
   console.log('Cliente conectado:', socket.id);
 });

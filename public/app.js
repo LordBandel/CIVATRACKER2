@@ -14,9 +14,11 @@
   const fmtFecha = (f) => (f ? new Date(f).toLocaleString('es-PE') : 'Sin posición');
 
   function popup(d) {
-    return `<strong>${d.codigo}</strong><br>${d.descripcion || ''}<br>` +
-           `${d.origen} → ${d.destino}<br>${d.velocidad ?? 0} km/h · ${fmtFecha(d.fecha_gps)}`;
-  }
+  return `<strong>${d.codigo}</strong><br>${d.descripcion || ''}<br>` +
+         `${d.origen} → ${d.destino}<br>` +
+         `Conductor: ${d.conductor || 'Sin asignar'} · Placa: ${d.placa || '-'}<br>` +
+         `${d.velocidad ?? 0} km/h · ${fmtFecha(d.fecha_gps)}`;
+}
 
   function pintarMarcador(d) {
     if (d.lat == null) return;
