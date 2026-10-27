@@ -37,6 +37,7 @@ app.use(express.urlencoded({ extended: false }));
 app.use(sessionMiddleware);
 app.use(loginRouter);   // /login y /logout
 app.use(requireAdmin);  // desde aquí, todo exige admin
+app.get('/panel', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // Archivos estáticos (Leaflet se sirve local desde node_modules) 
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules/leaflet/dist')));

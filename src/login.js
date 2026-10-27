@@ -22,7 +22,7 @@ function notFound(_req, res) {
   );
 }
 
-// Límite de intentos: 5 fallos por IP = timeout de 15min
+// Límite de intentos: 5 fallos por IP = timout de 15min
 const fallos = new Map();
 function bloqueado(ip) {
   const f = fallos.get(ip);
@@ -42,10 +42,14 @@ const loginRouter = express.Router();
 const VIEWS = path.join(__dirname, '..', 'views');
 
 loginRouter.get('/login', (req, res) => {
-  if (req.session.user && req.session.user.rol === 'ADMIN') return res.redirect('/');
+  if (req.session.user && req.session.user.rol === 'ADMIN') return res.redirect('/panel');
   res.sendFile(path.join(VIEWS, 'login.html'));
 });
 loginRouter.get('/login.css', (_req, res) => res.sendFile(path.join(VIEWS, 'login.css')));
+
+// Página de inicio pública
+loginRouter.get('/', (_req, res) => res.sendFile(path.join(VIEWS, 'inicio.html')));
+loginRouter.get('/inicio.css', (_req, res) => res.sendFile(path.join(VIEWS, 'inicio.css')));
 loginRouter.use('/img', express.static(path.join(__dirname, '..', 'public', 'img')));
 
 loginRouter.post('/login', async (req, res, next) => {
@@ -69,7 +73,7 @@ loginRouter.post('/login', async (req, res, next) => {
     req.session.regenerate((err) => {
       if (err) return next(err);
       req.session.user = { id: u.id, nombre: u.nombres, rol: u.rol };
-      res.redirect('/');
+      res.redirect('/panel');
     });
   } catch (e) { next(e); }
 });
