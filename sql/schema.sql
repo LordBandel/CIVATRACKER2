@@ -34,7 +34,7 @@ CREATE TABLE usuarios (
     nombres        VARCHAR(80)  NOT NULL,
     apellidos      VARCHAR(80)  NOT NULL,
     dni            CHAR(8)      NOT NULL UNIQUE CHECK (dni ~ '^[0-9]{8}$'),
-    email          VARCHAR(120),
+    email          VARCHAR(120) NOT NULL,
     telefono       VARCHAR(15) NOT NULL,
     password_hash  VARCHAR(100) NOT NULL,        -- hash bcrypt, nunca la clave
     activo         BOOLEAN NOT NULL DEFAULT true,
@@ -80,7 +80,7 @@ CREATE TABLE encomiendas (
                            CHECK (estado IN ('REGISTRADA','EN_RUTA','ENTREGADA','INCIDENCIA')),
     destinatario_nombre    VARCHAR(120),
     destinatario_telefono  VARCHAR(15),
-    cliente_id             INT REFERENCES clientes(usuario_id),     -- remitente
+    cliente_id             INT NOT NULL REFERENCES clientes(usuario_id),     -- remitente
     conductor_id           INT REFERENCES conductores(id),
     vehiculo_id            INT REFERENCES vehiculos(id),
     fecha_admision         TIMESTAMPTZ NOT NULL DEFAULT now(),
