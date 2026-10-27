@@ -1,4 +1,8 @@
 (() => {
+  fetch('/api/me').then((r) => r.json()).then((me) => {
+    if (me.rol !== 'ADMIN') document.querySelectorAll('.solo-admin').forEach((el) => el.remove());
+  });
+  
   const mapa = L.map('mapa').setView([-6.7714, -79.84], 7); // Chiclayo
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
   maxZoom: 16,

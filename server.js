@@ -32,11 +32,11 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '10kb' }));
 
-const { sessionMiddleware, loginRouter, requireAdmin } = require('./src/login');
+const { sessionMiddleware, loginRouter, requireLogin } = require('./src/login');
 app.use(express.urlencoded({ extended: false }));
 app.use(sessionMiddleware);
 app.use(loginRouter);   // /login y /logout
-app.use(requireAdmin);  // desde aquí, todo exige admin
+app.use(requireLogin);  // desde aquí, todo exige admin
 app.get('/panel', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // Archivos estáticos (Leaflet se sirve local desde node_modules) 
@@ -55,9 +55,11 @@ const io = new Server(server);
 io.engine.use(sessionMiddleware);
 io.use((socket, next) => {
   const u = socket.request.session && socket.request.session.user;
-  u && u.rol === 'ADMIN' ? next() : next(new Error('404'));
+    u ? next() : next(new Error('404'));
 });
 io.on('connection', (socket) => {
+const u = socket.request.session.user;
+socket.join(u.rol === 'ADMIN' ? 'admin' : `cliente:${u.id}`);
   console.log('Cliente conectado:', socket.id);
 });
 

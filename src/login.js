@@ -14,7 +14,7 @@ const sessionMiddleware = session({
   cookie: { httpOnly: true, sameSite: 'lax', secure: isProd, maxAge: 8 * 60 * 60 * 1000 }
 });
 
-// Respuesta 404 única para cualquiera que no sea admin
+// Respuesta 404
 function notFound(_req, res) {
   res.status(404).type('html').send(
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>404 Not Found</title></head>' +
@@ -22,7 +22,7 @@ function notFound(_req, res) {
   );
 }
 
-// Límite de intentos: 5 fallos por IP = timout de 15min
+// Límite de intentos: 5 fallos por IP = timeout de 15min
 const fallos = new Map();
 function bloqueado(ip) {
   const f = fallos.get(ip);
@@ -42,7 +42,7 @@ const loginRouter = express.Router();
 const VIEWS = path.join(__dirname, '..', 'views');
 
 loginRouter.get('/login', (req, res) => {
-  if (req.session.user && req.session.user.rol === 'ADMIN') return res.redirect('/panel');
+  if (req.session.user) return res.redirect('/panel');
   res.sendFile(path.join(VIEWS, 'login.html'));
 });
 loginRouter.get('/login.css', (_req, res) => res.sendFile(path.join(VIEWS, 'login.css')));
@@ -65,7 +65,7 @@ loginRouter.post('/login', async (req, res, next) => {
       [email]
     );
     const u = rows[0];
-    const ok = u && u.rol === 'ADMIN' && await bcrypt.compare(password, u.password_hash);
+    const ok = u && (u.rol === 'ADMIN' || u.rol === 'CLIENTE') && await bcrypt.compare(password, u.password_hash);
 
     if (!ok) { registrarFallo(req.ip); return notFound(req, res); }
 
@@ -80,12 +80,12 @@ loginRouter.post('/login', async (req, res, next) => {
 
 loginRouter.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
 
-// Guardia: todo lo que esté después de este middleware exige admin
-function requireAdmin(req, res, next) {
-  if (req.session.user && req.session.user.rol === 'ADMIN') return next();
+// Guardia: todo lo que esté después de este middleware exige haber iniciado sesión
+function requireLogin(req, res, next) {
+  if (req.session.user) return next();
   // Excepción: envío máquina a máquina con Bearer (la ruta valida el token)
   if (req.method === 'POST' && req.path === '/api/posiciones' && req.get('Authorization')) return next();
   notFound(req, res);
 }
 
-module.exports = { sessionMiddleware, loginRouter, requireAdmin };
+module.exports = { sessionMiddleware, loginRouter, requireLogin };
