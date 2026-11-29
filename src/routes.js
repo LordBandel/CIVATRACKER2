@@ -467,10 +467,24 @@ module.exports = function buildRouter(io) {
             e.fecha_admision,
             e.fecha_entrega,
             e.destinatario_nombre,
-            e.destinatario_telefono
+            e.destinatario_telefono,
+
+            CONCAT_WS(
+                ' ',
+                remitente.nombres,
+                remitente.apellidos
+            ) AS cliente_nombre
+
         FROM v_ultima_posicion v
+
         JOIN encomiendas e
             ON e.id = v.encomienda_id
+
+        JOIN clientes cl
+            ON cl.usuario_id = e.cliente_id
+
+        JOIN usuarios remitente
+            ON remitente.id = cl.usuario_id
     `;
 
     function enriquecer(envio) {

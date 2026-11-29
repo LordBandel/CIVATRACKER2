@@ -124,14 +124,27 @@ app.use(
     express.static(path.join(PUBLIC, 'js'))
 );
 
+// ======================================
+// NUEVA CARPETA DE ESTILOS INDEPENDIENTES
+// ======================================
+
+app.use(
+    '/css',
+    express.static(path.join(PUBLIC, 'css'))
+);
+
 // Estilos globales.
 app.get('/style.css', (_req, res) => {
-    res.sendFile(path.join(PUBLIC, 'style.css'));
+    res.sendFile(
+        path.join(PUBLIC, 'style.css')
+    );
 });
 
 // Aplicacion principal.
 app.get('/app.js', (_req, res) => {
-    res.sendFile(path.join(PUBLIC, 'app.js'));
+    res.sendFile(
+        path.join(PUBLIC, 'app.js')
+    );
 });
 
 // Compatibilidad con rutas antiguas.

@@ -31,7 +31,8 @@ const rutas = {
     '/en-vivo': () => import('./js/pages/monitoreo.js'),
 
     '/qr': () => import('./js/pages/rastreo.js'),
-    '/rastrear': () => import('./js/pages/rastreo.js')
+
+    '/rastrear': () => import('./js/pages/rastreo-publico.js')
 };
 
 const rutasAdmin = [

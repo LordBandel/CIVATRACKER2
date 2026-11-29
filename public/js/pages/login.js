@@ -4,32 +4,66 @@ import {
     on,
     formData,
     params,
-    enc,
-    esc
+    enc
 } from '../core/utils.js';
 
 import {
     usuario,
     login,
-    logout,
     inicioUsuario
 } from '../core/auth.js';
 
+import { obtenerCodigo } from '../core/qr-utils.js';
+
 export default function loginPage() {
 
-    const valor = String(params.get('codigo') || '')
-        .trim()
-        .toUpperCase();
+    const codigo = obtenerCodigo(
+        params.get('codigo')
+    );
 
-    const codigo = /^[A-Z0-9-]{1,20}$/.test(valor)
-        ? valor
-        : '';
+    const desdeRastreo =
+        params.get('rastreo') === '1' ||
+        Boolean(codigo);
 
-    const registrado = params.get('registro') === 'ok';
+    const registrado =
+        params.get('registrado') === '1';
 
-    const registroUrl = codigo
-        ? `/registro?codigo=${enc(codigo)}`
-        : '/registro';
+    const query = new URLSearchParams();
+
+    if (desdeRastreo) {
+        query.set('rastreo', '1');
+    }
+
+    if (codigo) {
+        query.set('codigo', codigo);
+    }
+
+    const registroURL =
+        '/registro' +
+        (query.size ? `?${query}` : '');
+
+    // ==================================
+    // DESTINO DESPUES DEL LOGIN
+    // ==================================
+
+    function destino() {
+        if (desdeRastreo) {
+            return codigo
+                ? `/rastrear?codigo=${enc(codigo)}`
+                : '/rastrear';
+        }
+
+        return inicioUsuario();
+    }
+
+    if (usuario?.id) {
+        location.replace(destino());
+        return;
+    }
+
+    // ==================================
+    // INTERFAZ
+    // ==================================
 
     $('app').innerHTML = `
         <main class="login-layout">
@@ -43,9 +77,6 @@ export default function loginPage() {
                 </a>
 
                 <div>
-                    <span class="eyebrow auth-eyebrow">
-                        Bienvenido a CIVA
-                    </span>
 
                     <h1>
                         Conectamos
@@ -54,18 +85,14 @@ export default function loginPage() {
 
                     <p>
                         Gestiona tus encomiendas,
-                        consulta su estado y conoce
-                        su ubicación.
+                        consulta su estado y conoce su ubicación.
                     </p>
 
-                    <div class="register-benefits">
-                        <span>✓ Seguimiento GPS simulado</span>
-                        <span>✓ Códigos QR</span>
-                        <span>✓ Acceso protegido</span>
-                    </div>
                 </div>
 
-                <small>CIVA Tracker · Proyecto académico</small>
+                <small>
+                    CIVA Tracker · Proyecto académico
+                </small>
 
             </section>
 
@@ -73,7 +100,15 @@ export default function loginPage() {
 
                 <div class="login-form">
 
-                    <a href="/">← Volver al inicio</a>
+                    <a href="${desdeRastreo
+                        ? '/rastrear'
+                        : '/'}">
+
+                        ← Volver al ${desdeRastreo
+                            ? 'rastreo'
+                            : 'inicio'}
+
+                    </a>
 
                     <h2>Iniciar sesión</h2>
 
@@ -81,48 +116,29 @@ export default function loginPage() {
                         Ingresa tus credenciales para continuar.
                     </p>
 
-                    ${registrado ? `
-                        <div class="notice notice-success">
-                            ¡Tu cuenta ha sido creada correctamente!
-                            Ahora puedes iniciar sesión.
-                        </div>
-                    ` : ''}
+                    ${registrado
+                        ? `
+                            <div class="notice notice-success">
+                                ¡Tu cuenta ha sido creada
+                                correctamente! Ahora puedes
+                                iniciar sesión.
+                            </div>
+                        `
+                        : ''}
 
-                    ${codigo ? `
-                        <div class="notice notice-info">
-                            Encomienda: <strong>${esc(codigo)}</strong>.
-                            Después de iniciar sesión podrás
-                            consultar tus envíos.
-                        </div>
-                    ` : ''}
-
-                    <div id="sesion-activa"
-                         class="notice notice-success"
-                         hidden>
-
-                        <h3>Ya tienes una sesión activa</h3>
-
-                        <p>Continúa con tu cuenta actual.</p>
-
-                        <div class="actions">
-
-                            <button id="continuar-panel"
-                                    class="btn btn-primary">
-                                Continuar al panel
-                            </button>
-
-                            <button id="cerrar-sesion"
-                                    class="btn btn-outline">
-                                Cerrar sesión
-                            </button>
-
-                        </div>
-
-                    </div>
+                    ${desdeRastreo
+                        ? `
+                            <div class="notice notice-info">
+                                Después de iniciar sesión volverás
+                                a la página de rastreo de encomiendas.
+                            </div>
+                        `
+                        : ''}
 
                     <form id="login-form">
 
                         <div class="field">
+
                             <label for="email">
                                 Correo electrónico
                             </label>
@@ -130,12 +146,13 @@ export default function loginPage() {
                             <input id="email"
                                    name="email"
                                    type="email"
-                                   placeholder="correo@ejemplo.com"
                                    autocomplete="username"
                                    required>
+
                         </div>
 
                         <div class="field">
+
                             <label for="password">
                                 Contraseña
                             </label>
@@ -143,37 +160,48 @@ export default function loginPage() {
                             <input id="password"
                                    name="password"
                                    type="password"
-                                   placeholder="Ingresa tu contraseña"
                                    autocomplete="current-password"
                                    required>
+
                         </div>
 
-                        <label class="checkbox-row">
-                            <input id="ver-password" type="checkbox">
+                        <label>
+
+                            <input id="ver-password"
+                                   type="checkbox">
+
                             Mostrar contraseña
+
                         </label>
 
                         <p id="login-error"
-                           class="notice notice-error"
+                           class="notice"
                            role="alert"
-                           hidden></p>
+                           hidden>
+                        </p>
 
                         <button id="login-btn"
                                 type="submit"
                                 class="btn btn-primary btn-block">
+
                             Iniciar sesión
+
                         </button>
 
-                        <div class="auth-divider">
-                            <span>¿Eres nuevo cliente?</span>
-                        </div>
-
-                        <a href="${registroUrl}"
-                           class="btn btn-register btn-block">
-                            Crear una cuenta
-                        </a>
-
                     </form>
+
+                    <div class="auth-divider mt-20">
+                        <span>
+                            ¿Todavía no tienes una cuenta?
+                        </span>
+                    </div>
+
+                    <a href="${registroURL}"
+                       class="btn btn-outline btn-block">
+
+                        Crear una cuenta
+
+                    </a>
 
                 </div>
 
@@ -182,46 +210,25 @@ export default function loginPage() {
         </main>
     `;
 
-    function obtenerDestino(user) {
-
-        if (user?.rol === 'ADMIN') {
-            return '/dashboard';
-        }
-
-        if (user?.rol === 'CLIENTE') {
-            return codigo
-                ? `/en-vivo?codigo=${enc(codigo)}`
-                : '/en-vivo';
-        }
-
-        return inicioUsuario();
-    }
-
-    // Evita cualquier redireccion automatica al cargar.
-    if (usuario?.id && usuario?.rol) {
-        $('sesion-activa').hidden = false;
-        $('login-form').hidden = true;
-    }
-
-    on('continuar-panel', 'click', () => {
-        location.assign(obtenerDestino(usuario));
-    });
-
-    on('cerrar-sesion', 'click', async () => {
-        try {
-            await logout();
-        } catch (error) {
-            alert(error.message);
-        }
-    });
+    // ==================================
+    // MOSTRAR CONTRASENA
+    // ==================================
 
     on('ver-password', 'change', event => {
-        $('password').type = event.target.checked
-            ? 'text'
-            : 'password';
+
+        $('password').type =
+            event.target.checked
+                ? 'text'
+                : 'password';
+
     });
 
+    // ==================================
+    // AUTENTICACION
+    // ==================================
+
     on('login-form', 'submit', async event => {
+
         event.preventDefault();
 
         const { email, password } =
@@ -232,27 +239,25 @@ export default function loginPage() {
 
         btn.disabled = true;
         btn.textContent = 'Ingresando...';
+
         errorBox.hidden = true;
 
         try {
-            const user = await login(
-                email.trim(),
-                password
-            );
 
-            if (!user?.id) {
-                throw new Error('No se pudo validar la sesión.');
-            }
+            await login(email.trim(), password);
 
-            location.replace(obtenerDestino(user));
+            location.replace(destino());
 
         } catch (error) {
+
             errorBox.textContent = error.message;
             errorBox.hidden = false;
 
         } finally {
+
             btn.disabled = false;
             btn.textContent = 'Iniciar sesión';
+
         }
     });
 }
