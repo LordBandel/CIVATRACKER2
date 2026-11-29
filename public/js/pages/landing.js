@@ -57,7 +57,7 @@ export default function landing() {
 
                 <div>
                     <img id="hero-image"
-                         src="/img/CIVA.PNG"
+                         src="/img/CIVA.png"
                          class="hero-image"
                          alt="Ilustración logística CIVA">
 

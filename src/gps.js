@@ -566,11 +566,21 @@ async function mover(envio, ruta, io, c) {
 // ======================================
 
 function iniciarGPS(io) {
-    if (
-        process.env.GPS_SIMULADO !== 'true' ||
-        process.env.NODE_ENV !== 'development'
-    ) {
+    
+    const gpsSimulado =
+        String(process.env.GPS_SIMULADO || '')
+            .trim()
+            .toLowerCase() === 'true';
+
+    const segursatActivo =
+        String(process.env.SEGURSAT_ENABLED || '')
+            .trim()
+            .toLowerCase() === 'true';
+
+    if (!gpsSimulado || segursatActivo) {
+
         console.log('[GPS] Simulador desactivado.');
+
         return () => {};
     }
 

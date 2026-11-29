@@ -1,6 +1,6 @@
 
 import { api } from '../core/api.js';
-
+import { crearAnimador } from '../core/gps-animacion.js';
 import {
     usuario,
     inicioUsuario,
@@ -463,6 +463,7 @@ export default function rastreoPublico() {
     let centrado = false;
 
     const L = window.L;
+    const animador = L ? crearAnimador(L) : null;
 
     function mensaje(texto, error = false) {
         $('rt-message').textContent = texto;
@@ -514,6 +515,7 @@ export default function rastreoPublico() {
     // ==================================
 
     function limpiarResultado() {
+        animador?.detener();
         codigoActual = null;
         version++;
         cargando = false;
@@ -716,6 +718,9 @@ export default function rastreoPublico() {
     }
 
     function pintarMapa(envio, ruta, historial) {
+        if (envio.estado !== 'EN_RUTA') {
+            animador?.detener();
+        }
         if (!L) {
             $('rt-map-message').textContent =
                 'No se pudo cargar Leaflet.';
@@ -835,7 +840,7 @@ export default function rastreoPublico() {
                     'Última posición registrada'
                 );
 
-            } else {
+            } else if (!animador?.activo()) {
                 vehiculo.setLatLng(punto);
             }
 
@@ -845,6 +850,7 @@ export default function rastreoPublico() {
             }
 
         } else if (vehiculo) {
+            animador?.detener();
             mapa.removeLayer(vehiculo);
             vehiculo = null;
         }
@@ -1231,11 +1237,31 @@ export default function rastreoPublico() {
             });
 
             socket.on('disconnect', () => {
+
+                animador?.detener();
+
                 $('rt-connection').textContent =
                     'Actualización periódica';
             });
 
-            socket.on('posicion:nueva', programar);
+            socket.on('posicion:nueva', data => {
+
+                if (
+                    codigoActual &&
+                    data?.codigo === codigoActual &&
+                    vehiculo &&
+                    Array.isArray(data.trayecto) &&
+                    data.trayecto.length > 0
+                ) {
+                    animador?.mover(
+                        vehiculo,
+                        data.trayecto,
+                        data.animacion_ms || 4500
+                    );
+                }
+
+                programar(data);
+            });
 
             socket.on(
                 'encomienda:actualizada',
@@ -1251,8 +1277,11 @@ export default function rastreoPublico() {
     // ==================================
 
     window.addEventListener('pagehide', () => {
+
         cerrado = true;
         version++;
+
+        animador?.detener();
 
         clearInterval(polling);
         clearTimeout(refreshTimer);
