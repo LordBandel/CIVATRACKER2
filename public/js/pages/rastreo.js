@@ -234,7 +234,7 @@ export default function rastreo() {
         }
 
         const urlQR =
-            `/api/encomiendas/${enc(envio.codigo)}/qr`;
+            `/api/encomiendas/${enc(envio.codigo)}/qr?v=${Date.now()}`;
 
         const campos = [
             ['Descripción', envio.descripcion],
@@ -422,49 +422,87 @@ export default function rastreo() {
     // ==================================
 
     const lector = crearLectorQR({
+
         video: $('video'),
 
-        onResult: codigo => {
-            consultar(codigo, true);
+        onResult: contenido => {
+
+            const codigo = obtenerCodigo(contenido);
+
+            if (!codigo) {
+
+                mensaje(
+                    'El QR no pertenece a una encomienda válida.'
+                );
+
+                return;
+            }
+
+            $('track-code').value = codigo;
+
+            mensaje(`Código detectado: ${codigo}`);
+
+            consultar(codigo);
         },
 
         onError: mensaje,
 
         onClose: () => {
+
             $('lector').hidden = true;
+
             $('abrir-camara').disabled = false;
         }
     });
 
-    on('abrir-camara', 'click', async () => {
-        if (!usuario?.id) {
-            solicitarSesion($('track-code').value);
-            return;
-        }
+    // ==========================================
+    // ABRIR CAMARA
+    // ==========================================
 
-        mensaje('Solicitando acceso a la cámara...');
+    on('abrir-camara', 'click', async () => {
+
+        mensaje(
+            'Solicitando acceso a la cámara...'
+        );
 
         const promesa = lector.iniciar();
 
         $('lector').hidden = false;
+
         $('abrir-camara').disabled = true;
 
         await promesa;
 
         if (!$('video').srcObject) {
+
             $('lector').hidden = true;
+
             $('abrir-camara').disabled = false;
 
         } else {
+
             mensaje(
                 'Coloca el código QR delante de la cámara.'
             );
         }
     });
 
-    on('cerrar-camara', 'click', lector.detener);
+    // ==========================================
+    // CERRAR CAMARA
+    // ==========================================
+
+    on(
+        'cerrar-camara',
+        'click',
+        lector.detener
+    );
+
+    // ==========================================
+    // CONSULTA MANUAL
+    // ==========================================
 
     on('track-form', 'submit', event => {
+
         event.preventDefault();
 
         consultar($('track-code').value);
@@ -476,24 +514,18 @@ export default function rastreo() {
         { once: true }
     );
 
-    // ==================================
-    // CARGA INICIAL
-    // ==================================
+    // ==========================================
+// CARGA INICIAL
+// ==========================================
 
     const codigoInicial = obtenerCodigo(
         params.get('codigo')
     );
 
     if (codigoInicial) {
+
         $('track-code').value = codigoInicial;
-    }
 
-    if (!usuario?.id) {
-        solicitarSesion(codigoInicial);
-        return;
-    }
-
-    if (codigoInicial) {
         consultar(codigoInicial);
     }
 }

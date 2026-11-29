@@ -1,2 +1,3 @@
 npm install qrcode jsqr
 npm install -D pngjs
+npm install connect-pg-simple

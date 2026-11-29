@@ -1,4 +1,28 @@
 const { Pool } = require('pg');
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-pool.on('error', (err) => console.error('Error inesperado en PostgreSQL:', err.message));
+
+if (!process.env.DATABASE_URL) {
+    throw new Error(
+        'DATABASE_URL no está configurada.'
+    );
+}
+
+const pool = new Pool({
+
+    connectionString: process.env.DATABASE_URL,
+
+    max: 10,
+
+    idleTimeoutMillis: 30000,
+
+    connectionTimeoutMillis: 15000
+});
+
+pool.on('error', (error) => {
+
+    console.error(
+        '[POSTGRESQL] Error inesperado:',
+        error.message
+    );
+});
+
 module.exports = pool;

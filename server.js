@@ -1,5 +1,17 @@
-
 require('dotenv').config();
+
+// ==========================================
+// CONFIGURACION DEL DOMINIO PUBLICO
+// ==========================================
+
+process.env.PUBLIC_APP_URL =
+    process.env.PUBLIC_APP_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL ||
+    `http://localhost:${process.env.PORT || 3000}`;
+
+// ==========================================
+// IMPORTACIONES
+// ==========================================
 
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +22,9 @@ const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
 
+// IMPORTANTE: siempre después de express-session.
+const PgSession = require('connect-pg-simple')(session);
+
 const { Server } = require('socket.io');
 
 const db = require('./src/db');
@@ -18,7 +33,13 @@ const { usuarioActual } = require('./src/routes');
 const { iniciarGPS } = require('./src/gps');
 
 const app = express();
-app.set('trust proxy', 'loopback');
+
+app.set(
+    'trust proxy',
+    process.env.RENDER === 'true'
+        ? 1
+        : 'loopback'
+);
 
 const PUBLIC = path.join(__dirname, 'public');
 const VIEWS = path.join(__dirname, 'views');
@@ -179,7 +200,17 @@ app.get('/vendor/jsqr.js', (_req, res) => {
 // ======================================
 
 const sessionMiddleware = session({
+
     name: 'civa2.sid',
+
+    store: new PgSession({
+
+        pool: db,
+
+        tableName: 'sesiones',
+
+        createTableIfMissing: true
+    }),
 
     secret: process.env.SESSION_SECRET,
 
@@ -188,10 +219,15 @@ const sessionMiddleware = session({
     saveUninitialized: false,
 
     cookie: {
+
         httpOnly: true,
+
         sameSite: 'lax',
-        secure: 'auto',
+
+        secure: isProd ? true : 'auto',
+
         maxAge: 8 * 60 * 60 * 1000,
+
         path: '/'
     }
 });
@@ -599,7 +635,7 @@ async function iniciar() {
             );
         }
 
-        server.listen(port, '127.0.0.1', () => {
+        server.listen(port, '0.0.0.0', async () => {
 
             console.log('');
             console.log('================================');
