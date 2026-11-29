@@ -1,15 +1,12 @@
 export function obtenerCodigo(value) {
-
     const contenido = String(value || '').trim();
 
     let codigo = contenido;
 
     if (/^CIVA:/i.test(contenido)) {
-
         codigo = contenido.replace(/^CIVA:/i, '');
 
     } else if (/^https?:\/\//i.test(contenido)) {
-
         try {
             const url = new URL(contenido);
 

@@ -1,7 +1,6 @@
 
 import { api } from '../core/api.js';
 import { usuario, esAdmin } from '../core/auth.js';
-import { obtenerCodigo } from '../core/qr-utils.js';
 
 import {
     $,
@@ -14,6 +13,7 @@ import {
     etaText
 } from '../core/utils.js';
 
+import { obtenerCodigo } from '../core/qr-utils.js';
 import { crearLectorQR } from '../core/qr-camera.js';
 
 import {
@@ -31,7 +31,6 @@ import {
 import { cambiarEstado } from './encomiendas.js';
 
 export default function rastreo() {
-
     const content = `
         <section class="tracking-banner">
 
@@ -54,11 +53,12 @@ export default function rastreo() {
 
                 <input id="track-code"
                        aria-label="Código de seguimiento"
-                       placeholder="Ejemplo: CIVA-0001"
-                       maxlength="25"
+                       placeholder="Ejemplo: CIVA-0003"
+                       maxlength="20"
                        required>
 
-                <button type="submit" class="btn btn-pink">
+                <button type="submit"
+                        class="btn btn-pink">
                     Consultar envío
                 </button>
 
@@ -77,8 +77,8 @@ export default function rastreo() {
                 <h2>Escanear código QR</h2>
 
                 <p class="muted">
-                    Identifica tu encomienda utilizando
-                    la cámara de tu dispositivo.
+                    Utiliza la cámara de tu dispositivo
+                    para identificar una encomienda.
                 </p>
 
                 <button id="abrir-camara"
@@ -118,9 +118,8 @@ export default function rastreo() {
         </div>
 
         <div class="notice notice-info mt-30">
-            Solo puedes consultar las encomiendas
-            autorizadas para tu cuenta.
-            Las posiciones GPS son simuladas.
+            Solo puedes consultar las encomiendas autorizadas
+            para tu cuenta. El GPS es simulado.
         </div>
     `;
 
@@ -128,7 +127,7 @@ export default function rastreo() {
         layoutPrivado(`
             ${encabezado(
                 'Seguimiento',
-                'Identificación y consulta de encomiendas.'
+                'Consulta e identificación de encomiendas.'
             )}
 
             ${content}
@@ -146,19 +145,8 @@ export default function rastreo() {
 
     let version = 0;
 
-    function mensaje(text) {
-        $('qr-mensaje').textContent = text;
-    }
-
-    function obtenerCodigo(value) {
-        const codigo = String(value || '')
-            .trim()
-            .replace(/^CIVA:/i, '')
-            .toUpperCase();
-
-        return /^[A-Z0-9-]{1,20}$/.test(codigo)
-            ? codigo
-            : '';
+    function mensaje(texto) {
+        $('qr-mensaje').textContent = texto;
     }
 
     // ==================================
@@ -166,7 +154,6 @@ export default function rastreo() {
     // ==================================
 
     function solicitarSesion(value = '') {
-
         const codigo = obtenerCodigo(value);
 
         const query = codigo
@@ -186,14 +173,15 @@ export default function rastreo() {
                          stroke-width="1.7">
 
                         <rect x="4" y="10"
-                              width="16" height="11"
-                              rx="3"></rect>
+                              width="16"
+                              height="11"
+                              rx="3"/>
 
-                        <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                        <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
 
-                        <circle cx="12" cy="15" r="1"></circle>
+                        <circle cx="12" cy="15" r="1"/>
 
-                        <path d="M12 16v2"></path>
+                        <path d="M12 16v2"/>
 
                     </svg>
 
@@ -208,10 +196,7 @@ export default function rastreo() {
 
                 ${codigo ? `
                     <div class="notice notice-info">
-
-                        Código de seguimiento:
-                        <strong>${esc(codigo)}</strong>
-
+                        Código: <strong>${esc(codigo)}</strong>
                     </div>
                 ` : ''}
 
@@ -238,188 +223,210 @@ export default function rastreo() {
     }
 
     // ==================================
-    // MOSTRAR INFORMACION Y QR
+    // VISUALIZAR QR E INFORMACION
     // ==================================
 
-    function mostrar(e) {
-
-        if (!e?.codigo) {
+    function mostrar(envio) {
+        if (!envio?.codigo) {
             throw new Error(
                 'El servidor no devolvió una encomienda válida.'
             );
         }
 
-        const url =
-            `/api/encomiendas/${enc(e.codigo)}/qr`;
+        const urlQR =
+            `/api/encomiendas/${enc(envio.codigo)}/qr`;
 
         const campos = [
-            ['Descripción', e.descripcion],
-            ['Origen', e.origen],
-            ['Destino', e.destino],
+            ['Descripción', envio.descripcion],
+            ['Origen', envio.origen],
+            ['Destino', envio.destino],
 
             [
                 'Peso',
-                e.peso_kg != null
-                    ? `${e.peso_kg} kg`
+                envio.peso_kg != null
+                    ? `${envio.peso_kg} kg`
                     : null
             ],
 
-            ['Conductor', e.conductor],
-            ['Vehículo', e.placa],
+            ['Conductor', envio.conductor],
+            ['Vehículo', envio.placa],
 
             [
                 'Fecha de admisión',
-                fecha(e.fecha_admision)
+                fecha(envio.fecha_admision)
             ],
 
             [
                 'Última posición GPS',
-                fecha(e.fecha_gps)
+                fecha(envio.fecha_gps)
             ],
 
             [
-                'Llegada estimada simulada',
-                etaText(e)
+                'Llegada estimada (demo)',
+                etaText(envio)
             ]
         ];
 
         $('resultado').innerHTML = `
             <span class="eyebrow">
-                Encomienda localizada
+                Identificación digital
             </span>
 
-            <h2>${esc(e.codigo)}</h2>
+            <h2>${esc(envio.codigo)}</h2>
 
-            ${badge(e.estado)}
+            ${badge(envio.estado)}
 
-            <img id="qr-image"
-                 src="${url}"
-                 class="qr-image"
-                 alt="Código QR de ${esc(e.codigo)}">
+            <div class="qr-label">
 
-            <a href="${url}"
-               download="${esc(e.codigo)}.png"
-               class="btn btn-outline">
+                <img src="/img/logo.png"
+                     class="qr-label-logo"
+                     alt="CIVA">
 
+                <img id="qr-image"
+                     src="${urlQR}"
+                     class="qr-image"
+                     alt="Código QR de ${esc(envio.codigo)}">
+
+                <strong>${esc(envio.codigo)}</strong>
+
+                <small class="muted">
+                    Escanea para consultar tu encomienda.
+                </small>
+
+            </div>
+
+            <a href="${urlQR}"
+               download="${esc(envio.codigo)}.png"
+               class="btn btn-pink btn-block">
                 Descargar código QR
-
             </a>
 
             <dl>
                 ${campos.map(([label, value]) => `
                     <dt>${esc(label)}</dt>
-                    <dd>${esc(value ?? 'Sin información')}</dd>
+
+                    <dd>
+                        ${esc(value ?? 'Sin información')}
+                    </dd>
                 `).join('')}
             </dl>
 
-            <a href="/${esAdmin() ? 'monitoreo' : 'en-vivo'}?codigo=${enc(e.codigo)}"
-               class="btn btn-green btn-block">
-
+            <a class="btn btn-green btn-block"
+               href="/${esAdmin()
+                   ? 'monitoreo'
+                   : 'en-vivo'}?codigo=${enc(envio.codigo)}">
                 Ver seguimiento GPS
-
             </a>
 
-            ${esAdmin() && e.estado !== 'ENTREGADA' ? `
+            ${esAdmin() && envio.estado !== 'ENTREGADA'
+                ? `
+                    <button id="qr-estado"
+                            class="btn btn-primary btn-block mt-20">
+                        Actualizar estado
+                    </button>
+                `
+                : ''}
 
-                <button id="qr-estado"
-                        class="btn btn-primary btn-block mt-20">
-
-                    Actualizar estado
-
-                </button>
-
-            ` : ''}
         `;
 
-        on('qr-image', 'error', () => {
+        const qrImage = $('qr-image');
+
+        qrImage.addEventListener('error', () => {
             mensaje('No se pudo cargar el código QR.');
         });
 
+        if (qrImage.complete && !qrImage.naturalWidth) {
+            mensaje('No se pudo cargar el código QR.');
+        } else {
+            mensaje('Encomienda localizada correctamente.');
+        }
+
         on('qr-estado', 'click', () => {
-            cambiarEstado(e, () => consultar(e.codigo));
+            cambiarEstado(
+                envio,
+                () => consultar(envio.codigo)
+            );
         });
 
-        $('track-code').value = e.codigo;
-
-        mensaje('Encomienda localizada correctamente.');
+        $('track-code').value = envio.codigo;
     }
 
     // ==================================
-    // CONSULTAR ENCOMIENDA
+    // CONSULTAR CODIGO O QR
     // ==================================
 
     async function consultar(value, qr = false) {
+        const actual = ++version;
 
-    const actual = ++version;
+        const contenido = String(value || '').trim();
 
-    const contenido = String(value || '').trim();
+        const codigo = obtenerCodigo(contenido);
 
-    const codigo = obtenerCodigo(contenido);
-
-    if (!codigo) {
-
-        $('resultado').innerHTML = empty(
-            'El código de seguimiento no es válido.'
-        );
-
-        mensaje('Código inválido.');
-
-        return;
-    }
-
-    lector.detener();
-
-    if (!usuario?.id) {
-
-        solicitarSesion(codigo);
-
-        return;
-    }
-
-    $('resultado').innerHTML = empty(
-        'Consultando encomienda...'
-    );
-
-    mensaje('Consultando información...');
-
-    try {
-
-        const envio = qr
-
-            ? await api('/qr/escanear', 'POST', {
-                contenido
-            })
-
-            : await api(
-                `/encomiendas/${enc(codigo)}`
+        if (!codigo) {
+            $('resultado').innerHTML = empty(
+                'El código de seguimiento no es válido.'
             );
 
-        if (actual !== version) return;
+            mensaje('Código inválido.');
 
-        mostrar(envio);
+            return;
+        }
 
-    } catch (error) {
+        lector.detener();
 
-        if (actual !== version) return;
-
-        $('resultado').innerHTML = empty(error.message);
-
-        mensaje(error.message);
-
-        if (error.status === 401) {
+        if (!usuario?.id) {
             solicitarSesion(codigo);
+            return;
+        }
+
+        $('resultado').innerHTML = empty(
+            'Consultando encomienda...'
+        );
+
+        mensaje('Consultando información...');
+
+        try {
+            const envio = qr
+
+                ? await api(
+                    '/qr/escanear',
+                    'POST',
+                    { contenido }
+                )
+
+                : await api(
+                    `/encomiendas/${enc(codigo)}`
+                );
+
+            if (actual !== version) return;
+
+            mostrar(envio);
+
+        } catch (error) {
+            if (actual !== version) return;
+
+            $('resultado').innerHTML = empty(
+                error.message
+            );
+
+            mensaje(error.message);
+
+            if (error.status === 401) {
+                solicitarSesion(codigo);
+            }
         }
     }
-}
 
     // ==================================
-    // LECTOR QR
+    // CAMARA QR
     // ==================================
 
     const lector = crearLectorQR({
         video: $('video'),
 
-        onResult: codigo => consultar(codigo, true),
+        onResult: codigo => {
+            consultar(codigo, true);
+        },
 
         onError: mensaje,
 
@@ -430,7 +437,6 @@ export default function rastreo() {
     });
 
     on('abrir-camara', 'click', async () => {
-
         if (!usuario?.id) {
             solicitarSesion($('track-code').value);
             return;
@@ -448,15 +454,17 @@ export default function rastreo() {
         if (!$('video').srcObject) {
             $('lector').hidden = true;
             $('abrir-camara').disabled = false;
+
         } else {
-            mensaje('Coloca el código QR delante de la cámara.');
+            mensaje(
+                'Coloca el código QR delante de la cámara.'
+            );
         }
     });
 
     on('cerrar-camara', 'click', lector.detener);
 
     on('track-form', 'submit', event => {
-
         event.preventDefault();
 
         consultar($('track-code').value);

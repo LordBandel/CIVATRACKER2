@@ -1,6 +1,16 @@
+
 import { api } from '../core/api.js';
 import { esAdmin } from '../core/auth.js';
-import { $, esc, enc, on, lista } from '../core/utils.js';
+
+import {
+    $,
+    esc,
+    enc,
+    on,
+    lista,
+    fecha
+} from '../core/utils.js';
+
 import { layoutPrivado } from '../components/layout.js';
 
 import {
@@ -13,6 +23,10 @@ import {
     toast
 } from '../components/ui.js';
 
+// ======================================
+// TRANSICIONES PERMITIDAS
+// ======================================
+
 const transiciones = {
     REGISTRADA: ['EN_RUTA'],
     EN_RUTA: ['INCIDENCIA', 'ENTREGADA'],
@@ -20,25 +34,66 @@ const transiciones = {
     ENTREGADA: []
 };
 
+const etiquetas = {
+    REGISTRADA: 'Registrada',
+    EN_RUTA: 'En ruta',
+    ENTREGADA: 'Entregada',
+    INCIDENCIA: 'Incidencia'
+};
+
+// ======================================
+// CAMBIAR ESTADO
+// ======================================
+
 export function cambiarEstado(envio, recargar) {
     const estados = transiciones[envio.estado] || [];
 
     if (!estados.length) {
-        toast('No hay cambios de estado disponibles.', true);
+        toast(
+            'No hay cambios de estado disponibles.',
+            true
+        );
+
         return;
     }
 
-    formularioModal(
-        `Actualizar ${envio.codigo}`,
+    const fields = `
+        <div class="field field-full">
 
-        campo(
+            <div class="notice notice-info">
+
+                Estado actual:
+                <strong>
+                    ${esc(etiquetas[envio.estado] || envio.estado)}
+                </strong>
+
+                <p>
+                    ${envio.estado === 'REGISTRADA'
+                        ? 'Al despachar la encomienda comenzará el seguimiento GPS simulado.'
+                        : 'Selecciona el nuevo estado de la encomienda.'}
+                </p>
+
+            </div>
+
+        </div>
+
+        ${campo(
             'estado',
             'Nuevo estado',
             estados[0],
             'text',
             true,
-            estados.map(e => [e, e.replaceAll('_', ' ')])
-        ),
+            estados.map(estado => [
+                estado,
+                etiquetas[estado]
+            ])
+        )}
+    `;
+
+    formularioModal(
+        `Actualizar ${envio.codigo}`,
+
+        fields,
 
         body => api(
             `/encomiendas/${enc(envio.codigo)}/estado`,
@@ -50,145 +105,375 @@ export function cambiarEstado(envio, recargar) {
     );
 }
 
+// ======================================
+// PAGINA DE ENCOMIENDAS
+// ======================================
+
 export default async function encomiendasPage() {
-    let rows = lista(await api('/encomiendas'));
+    let rows = lista(
+        await api('/encomiendas')
+    );
 
     const admin = esAdmin();
 
     layoutPrivado(`
         ${encabezado(
-            admin ? 'Encomiendas' : 'Mis encomiendas',
+            admin
+                ? 'Encomiendas'
+                : 'Mis encomiendas',
 
             admin
-                ? 'Registro y control de los envíos.'
-                : 'Consulta tus encomiendas registradas.',
+                ? 'Registra, asigna y controla las operaciones de envío.'
+                : 'Consulta el estado y recorrido de tus encomiendas.',
 
             admin
-                ? `<button id="nuevo-envio" class="btn btn-primary">
-                       + Nueva encomienda
-                   </button>`
+                ? `
+                    <button id="nuevo-envio"
+                            class="btn btn-primary">
+                        + Nueva encomienda
+                    </button>
+                `
                 : ''
         )}
 
-        <section class="card">
+        <div id="resumen-envios"
+             class="grid-4"></div>
 
-            <div class="search-row">
-                <input id="filtro" placeholder="Código, origen o destino">
+        <section class="card mt-30">
 
-                <select id="filtro-estado">
-                    <option value="">Todos los estados</option>
-                    <option value="REGISTRADA">Registrada</option>
-                    <option value="EN_RUTA">En ruta</option>
-                    <option value="ENTREGADA">Entregada</option>
-                    <option value="INCIDENCIA">Incidencia</option>
-                </select>
+            <div class="page-heading">
+                <h2>Listado de encomiendas</h2>
+
+                <span id="cantidad-envios"
+                      class="badge"></span>
             </div>
 
-            <div id="registros" class="mt-20"></div>
+            <div class="search-row">
+
+                <input id="filtro"
+                       placeholder="Código, origen o destino...">
+
+                <select id="filtro-estado">
+
+                    <option value="">
+                        Todos los estados
+                    </option>
+
+                    <option value="REGISTRADA">
+                        Registrada
+                    </option>
+
+                    <option value="EN_RUTA">
+                        En ruta
+                    </option>
+
+                    <option value="ENTREGADA">
+                        Entregada
+                    </option>
+
+                    <option value="INCIDENCIA">
+                        Incidencia
+                    </option>
+
+                </select>
+
+            </div>
+
+            <div id="registros"
+                 class="mt-20"></div>
 
         </section>
     `);
 
+    // ==================================
+    // INDICADORES
+    // ==================================
+
+    function pintarResumen() {
+        const indicadores = [
+            ['REGISTRADA', 'Registradas', 'purple'],
+            ['EN_RUTA', 'En ruta', 'blue'],
+            ['ENTREGADA', 'Entregadas', 'green'],
+            ['INCIDENCIA', 'Incidencias', 'yellow']
+        ];
+
+        $('resumen-envios').innerHTML =
+            indicadores.map(([estado, label, color]) => `
+                <article class="card metric accent-${color}">
+
+                    <span>${label}</span>
+
+                    <strong>
+                        ${rows.filter(
+                            e => e.estado === estado
+                        ).length}
+                    </strong>
+
+                </article>
+            `).join('');
+    }
+
+    // ==================================
+    // TABLA DE ENCOMIENDAS
+    // ==================================
+
     function pintar() {
-        const filtro = $('filtro').value.toLowerCase();
+        const filtro = $('filtro')
+            .value
+            .trim()
+            .toLowerCase();
+
         const estado = $('filtro-estado').value;
 
         const data = rows.filter(e =>
             `${e.codigo} ${e.origen} ${e.destino}`
-                .toLowerCase().includes(filtro) &&
+                .toLowerCase()
+                .includes(filtro) &&
+
             (!estado || e.estado === estado)
         );
 
+        $('cantidad-envios').textContent =
+            `${data.length} registros`;
+
         $('registros').innerHTML = tabla(
-            ['Código', 'Origen', 'Destino', 'Peso', 'Estado', 'Acciones'],
+            [
+                'Código',
+                'Recorrido',
+                'Peso',
+                'Estado',
+                'Fecha de registro',
+                'Acciones'
+            ],
 
             data.map(e => `
                 <tr>
-                    <td><strong>${esc(e.codigo)}</strong></td>
-                    <td>${esc(e.origen)}</td>
-                    <td>${esc(e.destino)}</td>
-                    <td>${esc(e.peso_kg ?? '—')} kg</td>
-                    <td>${badge(e.estado)}</td>
 
                     <td>
+                        <strong>${esc(e.codigo)}</strong>
+                    </td>
+
+                    <td>
+                        <div class="shipment-route">
+                            <strong>
+                                ${esc(e.origen)}
+                            </strong>
+
+                            <small>
+                                → ${esc(e.destino)}
+                            </small>
+                        </div>
+                    </td>
+
+                    <td>
+                        ${e.peso_kg != null
+                            ? `${esc(e.peso_kg)} kg`
+                            : '—'}
+                    </td>
+
+                    <td>
+                        ${badge(e.estado)}
+                    </td>
+
+                    <td>
+                        ${esc(fecha(e.fecha_admision))}
+                    </td>
+
+                    <td>
+
                         <div class="actions">
 
-                            <a class="btn btn-outline btn-small"
-                               href="/${admin ? 'qr' : 'rastrear'}?codigo=${enc(e.codigo)}">
+                            <a class="btn btn-pink btn-small"
+                               href="/${admin
+                                   ? 'qr'
+                                   : 'rastrear'}?codigo=${enc(e.codigo)}">
                                 QR
                             </a>
 
-                            <a class="btn btn-outline btn-small"
-                               href="/${admin ? 'monitoreo' : 'en-vivo'}?codigo=${enc(e.codigo)}">
+                            <a class="btn btn-green btn-small"
+                               href="/${admin
+                                   ? 'monitoreo'
+                                   : 'en-vivo'}?codigo=${enc(e.codigo)}">
                                 GPS
                             </a>
 
-                            ${admin && e.estado === 'REGISTRADA' ? `
-                                <button data-edit="${esc(e.codigo)}"
+                            ${admin && e.estado === 'REGISTRADA'
+                                ? `
+                                    <button
+                                        data-edit="${esc(e.codigo)}"
                                         class="btn btn-outline btn-small">
-                                    Editar
-                                </button>
-                            ` : ''}
+                                        Editar
+                                    </button>
+                                `
+                                : ''}
 
-                            ${admin && e.estado !== 'ENTREGADA' ? `
-                                <button data-state="${esc(e.codigo)}"
+                            ${admin && e.estado !== 'ENTREGADA'
+                                ? `
+                                    <button
+                                        data-state="${esc(e.codigo)}"
                                         class="btn btn-primary btn-small">
-                                    Estado
-                                </button>
-                            ` : ''}
+                                        Estado
+                                    </button>
+                                `
+                                : ''}
 
                         </div>
+
                     </td>
+
                 </tr>
             `)
         );
     }
 
+    // ==================================
+    // RECARGAR INFORMACION
+    // ==================================
+
     async function recargar() {
-        rows = lista(await api('/encomiendas'));
+        rows = lista(
+            await api('/encomiendas')
+        );
+
+        pintarResumen();
         pintar();
     }
 
+    // ==================================
+    // OPCIONES DE SELECTORES
+    // ==================================
+
+    function opciones(
+        data,
+        label,
+        selected,
+        required = false
+    ) {
+        return [
+            [
+                '',
+                required
+                    ? 'Seleccionar'
+                    : 'Sin asignar'
+            ],
+
+            ...lista(data)
+                .filter(x =>
+                    x.activo ||
+                    String(x.id) === String(selected)
+                )
+                .map(x => [x.id, label(x)])
+        ];
+    }
+
+    // ==================================
+    // REGISTRAR Y EDITAR ENCOMIENDA
+    // ==================================
+
     async function editar(row = {}) {
-        const [clientes, conductores, vehiculos] = await Promise.all([
+        if (!admin) return;
+
+        const [
+            clientes,
+            conductores,
+            vehiculos
+        ] = await Promise.all([
             api('/clientes'),
             api('/conductores'),
             api('/vehiculos')
         ]);
 
-        function opciones(data, label, selected, required = false) {
-            return [
-                ['', required ? 'Seleccionar' : 'Sin asignar'],
-
-                ...lista(data)
-                    .filter(x => x.activo || String(x.id) === String(selected))
-                    .map(x => [x.id, label(x)])
-            ];
-        }
-
         const fields = [
 
             row.codigo
-                ? `<div class="field field-full">
-                       <strong>${esc(row.codigo)}</strong>
-                   </div>`
-                : campo('codigo', 'Código', '', 'text', true),
 
-            campo('origen', 'Origen', row.origen, 'text', true),
+                ? `
+                    <div class="field field-full">
+                        <span class="badge">
+                            ${esc(row.codigo)}
+                        </span>
+                    </div>
+                `
 
-            campo('destino', 'Destino', row.destino, 'text', true),
+                : campo(
+                    'codigo',
+                    'Código de seguimiento',
+                    '',
+                    'text',
+                    true
+                ),
 
-            campo('peso_kg', 'Peso en kg', row.peso_kg, 'number'),
+            `
+                <div class="field field-full">
 
-            campo('descripcion', 'Descripción', row.descripcion, 'textarea'),
+                    <div class="notice notice-info">
 
-            campo('destinatario_nombre', 'Destinatario', row.destinatario_nombre),
+                        <strong>Información del recorrido</strong>
 
-            campo('destinatario_telefono', 'Teléfono destinatario',
-                row.destinatario_telefono),
+                        <p>
+                            Escribe ciudades o direcciones públicas
+                            de referencia en Perú para calcular la
+                            ruta mediante openrouteservice.
+                        </p>
+
+                    </div>
+
+                </div>
+            `,
 
             campo(
-                'cliente_id', 'Cliente', row.cliente_id, 'text', true,
+                'origen',
+                'Origen',
+                row.origen || '',
+                'text',
+                true
+            ),
+
+            campo(
+                'destino',
+                'Destino',
+                row.destino || '',
+                'text',
+                true
+            ),
+
+            campo(
+                'peso_kg',
+                'Peso en kg',
+                row.peso_kg ?? '',
+                'number',
+                true
+            ),
+
+            campo(
+                'descripcion',
+                'Descripción',
+                row.descripcion || '',
+                'textarea'
+            ),
+
+            campo(
+                'destinatario_nombre',
+                'Nombre del destinatario',
+                row.destinatario_nombre || '',
+                'text',
+                true
+            ),
+
+            campo(
+                'destinatario_telefono',
+                'Teléfono del destinatario',
+                row.destinatario_telefono || '',
+                'tel',
+                true
+            ),
+
+            campo(
+                'cliente_id',
+                'Cliente',
+                row.cliente_id || '',
+                'text',
+                true,
 
                 opciones(
                     clientes,
@@ -199,7 +484,11 @@ export default async function encomiendasPage() {
             ),
 
             campo(
-                'conductor_id', 'Conductor', row.conductor_id, 'text', false,
+                'conductor_id',
+                'Conductor',
+                row.conductor_id || '',
+                'text',
+                false,
 
                 opciones(
                     conductores,
@@ -209,34 +498,177 @@ export default async function encomiendasPage() {
             ),
 
             campo(
-                'vehiculo_id', 'Vehículo', row.vehiculo_id, 'text', false,
+                'vehiculo_id',
+                'Vehículo',
+                row.vehiculo_id || '',
+                'text',
+                false,
 
-                opciones(vehiculos, v => v.placa, row.vehiculo_id)
+                opciones(
+                    vehiculos,
+                    v => `${v.placa} - ${v.marca || ''}`,
+                    row.vehiculo_id
+                )
             )
 
         ].join('');
 
+        let nuevoCodigo = null;
+
         formularioModal(
-            row.codigo ? 'Editar encomienda' : 'Nueva encomienda',
+            row.codigo
+                ? 'Editar encomienda'
+                : 'Registrar encomienda',
+
             fields,
 
-            body => api(
-                row.codigo ? `/encomiendas/${enc(row.codigo)}` : '/encomiendas',
-                row.codigo ? 'PUT' : 'POST',
-                body
-            ),
+            async body => {
+                body.origen = body.origen.trim();
+                body.destino = body.destino.trim();
 
-            recargar
+                if (
+                    body.origen.length > 80 ||
+                    body.destino.length > 80
+                ) {
+                    throw new Error(
+                        'Origen y destino no deben superar los 80 caracteres.'
+                    );
+                }
+
+                if (
+                    body.origen.toLowerCase() ===
+                    body.destino.toLowerCase()
+                ) {
+                    throw new Error(
+                        'El origen y destino deben ser diferentes.'
+                    );
+                }
+
+                const peso = Number(body.peso_kg);
+
+                if (!Number.isFinite(peso) || peso <= 0) {
+                    throw new Error(
+                        'Ingresa un peso válido.'
+                    );
+                }
+
+                if (!row.codigo) {
+                    body.codigo = String(body.codigo || '')
+                        .trim()
+                        .toUpperCase();
+
+                    if (
+                        !/^[A-Z0-9-]{1,20}$/
+                            .test(body.codigo)
+                    ) {
+                        throw new Error(
+                            'Código de seguimiento inválido.'
+                        );
+                    }
+                }
+
+                const resultado = await api(
+
+                    row.codigo
+                        ? `/encomiendas/${enc(row.codigo)}`
+                        : '/encomiendas',
+
+                    row.codigo
+                        ? 'PUT'
+                        : 'POST',
+
+                    body
+                );
+
+                if (!row.codigo) {
+                    nuevoCodigo =
+                        resultado?.codigo || body.codigo;
+                }
+            },
+
+            async () => {
+                if (nuevoCodigo) {
+                    location.assign(
+                        `/qr?codigo=${enc(nuevoCodigo)}`
+                    );
+
+                    return;
+                }
+
+                await recargar();
+            }
         );
+
+        // Limitar los campos según el esquema original.
+
+        const origen = $('field-origen');
+        const destino = $('field-destino');
+        const code = $('field-codigo');
+        const peso = $('field-peso_kg');
+
+        if (origen) {
+            origen.maxLength = 80;
+            origen.placeholder = 'Chiclayo, Lambayeque, Perú';
+        }
+
+        if (destino) {
+            destino.maxLength = 80;
+            destino.placeholder = 'Trujillo, La Libertad, Perú';
+        }
+
+        if (code) {
+            code.maxLength = 20;
+            code.placeholder = 'CIVA-0004';
+        }
+
+        if (peso) {
+            peso.min = '0.01';
+            peso.max = '999999.99';
+            peso.step = '0.01';
+        }
+
+        // Seleccionar automaticamente el vehiculo
+        // asignado al conductor.
+
+        on('field-conductor_id', 'change', event => {
+            const conductor = conductores.find(c =>
+                String(c.id) === event.target.value
+            );
+
+            const selector = $('field-vehiculo_id');
+
+            if (!selector) return;
+
+            const id = conductor?.vehiculo_id;
+
+            const disponible = vehiculos.some(v =>
+                v.activo &&
+                String(v.id) === String(id)
+            );
+
+            selector.value = disponible
+                ? String(id)
+                : '';
+        });
     }
 
+    // ==================================
+    // EVENTOS
+    // ==================================
+
     on('filtro', 'input', pintar);
+
     on('filtro-estado', 'change', pintar);
 
-    on('nuevo-envio', 'click', () => editar().catch(manejarError));
+    on('nuevo-envio', 'click', () => {
+        editar().catch(manejarError);
+    });
 
     on('registros', 'click', event => {
+        if (!admin) return;
+
         const edit = event.target.closest('[data-edit]');
+
         const state = event.target.closest('[data-state]');
 
         if (edit) {
@@ -246,11 +678,16 @@ export default async function encomiendasPage() {
         }
 
         if (state) {
-            const row = rows.find(e => e.codigo === state.dataset.state);
+            const row = rows.find(
+                e => e.codigo === state.dataset.state
+            );
 
-            if (row) cambiarEstado(row, recargar);
+            if (row) {
+                cambiarEstado(row, recargar);
+            }
         }
     });
 
+    pintarResumen();
     pintar();
 }

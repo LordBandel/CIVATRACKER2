@@ -1,16 +1,29 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
+
+const db = require('./db');
+
+const {
+    calcularETA,
+    obtenerRutaDemo
+} = require('./gps');
+
 const {
     generarQR,
     interpretarQR
 } = require('./qr');
 
-const db = require('./db');
-const { calcularETA } = require('./gps');
+const registroRouter = require('./registro');
+
+// ======================================
+// UTILIDADES Y VALIDACIONES
+// ======================================
 
 const wrap = fn => (req, res, next) =>
-    Promise.resolve(fn(req, res, next)).catch(next);
+    Promise.resolve()
+        .then(() => fn(req, res, next))
+        .catch(next);
 
 function fail(status, message) {
     throw Object.assign(new Error(message), { status });
@@ -35,11 +48,9 @@ function texto(value, max, required = true) {
 }
 
 function entero(value, required = true) {
-
-    if (
-        !required &&
-        (value == null || value === '')
-    ) return null;
+    if (!required && (value == null || value === '')) {
+        return null;
+    }
 
     const n = Number(value);
 
@@ -81,7 +92,6 @@ function correo(value) {
 }
 
 function password(value) {
-
     if (
         typeof value !== 'string' ||
         value.length < 8 ||
@@ -93,15 +103,27 @@ function password(value) {
     return value;
 }
 
+function booleano(value, defecto = true) {
+    if (value === undefined) return defecto;
+
+    if (value === true || value === 'true') return true;
+
+    if (value === false || value === 'false') return false;
+
+    fail(400, 'Estado activo inválido.');
+}
+
 // ======================================
-// AUTENTICACION
+// CONSULTAR USUARIO ACTUAL
 // ======================================
 
 async function usuarioActual(id) {
-
     const { rows } = await db.query(
         `
-        SELECT u.id, u.nombres AS nombre, r.nombre AS rol
+        SELECT
+            u.id,
+            u.nombres AS nombre,
+            r.nombre AS rol
         FROM usuarios u
         JOIN roles r ON r.id = u.rol_id
         WHERE u.id = $1
@@ -113,9 +135,13 @@ async function usuarioActual(id) {
     return rows[0] || null;
 }
 
-module.exports = function buildRouter(io) {
+// ======================================
+// CONSTRUIR API REST
+// ======================================
 
+module.exports = function buildRouter(io) {
     const router = express.Router();
+
     const intentos = new Map();
 
     router.use((req, res, next) => {
@@ -124,13 +150,14 @@ module.exports = function buildRouter(io) {
     });
 
     // ==================================
-    // VALIDAR PETICIONES DE ESCRITURA
+    // SEGURIDAD DE PETICIONES
     // ==================================
 
     router.use((req, res, next) => {
-
-        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-
+        if (
+            ['POST', 'PUT', 'PATCH', 'DELETE']
+                .includes(req.method)
+        ) {
             if (!req.is('application/json')) {
                 return res.status(415).json({
                     error: 'Utilice application/json.'
@@ -153,56 +180,61 @@ module.exports = function buildRouter(io) {
     });
 
     // ==================================
-// REGISTRO PUBLICO DE CLIENTES
-// ==================================
+    // REGISTRO PUBLICO
+    // ==================================
 
-router.use('/registro', require('./registro'));
+    router.use('/registro', registroRouter);
 
     // ==================================
     // CONSULTAR SESION
     // ==================================
 
     router.get('/me', wrap(async (req, res) => {
-      const sesion = req.session?.user;
+        const sesion = req.session?.user;
 
-      if (!sesion?.id) {
-          return res.json({ user: null });
-      }
+        if (!sesion?.id) {
+            return res.json({ user: null });
+        }
 
-      const user = await usuarioActual(sesion.id);
+        const user = await usuarioActual(sesion.id);
 
-      if (
-          !user ||
-          user.rol !== sesion.rol ||
-          !['ADMIN', 'CLIENTE'].includes(user.rol)
-      ) {
-          await new Promise((resolve, reject) => {
-              req.session.destroy(error => {
-                  error ? reject(error) : resolve();
-              });
-          });
+        if (
+            !user ||
+            user.rol !== sesion.rol ||
+            !['ADMIN', 'CLIENTE'].includes(user.rol)
+        ) {
+            const sid = req.sessionID;
 
-          res.clearCookie('civa2.sid', {
-              path: '/'
-          });
+            await new Promise((resolve, reject) => {
+                req.session.destroy(err =>
+                    err ? reject(err) : resolve()
+                );
+            });
 
-          return res.json({ user: null });
-      }
+            io.in(`sesion:${sid}`).disconnectSockets(true);
 
-      return res.json({ user });
-  }));
+            res.clearCookie('civa2.sid', {
+                path: '/'
+            });
+
+            return res.json({ user: null });
+        }
+
+        return res.json({ user });
+    }));
 
     // ==================================
-    // INICIAR SESION
+    // LOGIN
     // ==================================
 
     router.post('/login', wrap(async (req, res) => {
-
         const ip = req.ip;
         const ahora = Date.now();
 
         for (const [key, value] of intentos) {
-            if (value.hasta <= ahora) intentos.delete(key);
+            if (value.hasta <= ahora) {
+                intentos.delete(key);
+            }
         }
 
         const registro = intentos.get(ip) || {
@@ -214,11 +246,12 @@ router.use('/registro', require('./registro'));
             fail(429, 'Demasiados intentos. Espere 15 minutos.');
         }
 
-        const email = correo(req.body.email);
-        const clave = req.body.password;
+        const email = correo(req.body?.email);
+        const clave = req.body?.password;
 
         if (
             typeof clave !== 'string' ||
+            !clave ||
             Buffer.byteLength(clave, 'utf8') > 72
         ) {
             fail(400, 'Credenciales inválidas.');
@@ -246,8 +279,8 @@ router.use('/registro', require('./registro'));
             !['ADMIN', 'CLIENTE'].includes(u.rol) ||
             !await bcrypt.compare(clave, u.password_hash)
         ) {
-
             registro.cantidad++;
+
             intentos.set(ip, registro);
 
             fail(401, 'Correo o contraseña incorrectos.');
@@ -278,34 +311,20 @@ router.use('/registro', require('./registro'));
             );
         });
 
-        let redirect = u.rol === 'ADMIN'
-            ? '/panel'
-            : '/cliente';
-
-        if (req.body.rastreo === true) {
-
-            redirect = '/rastrear';
-
-            if (req.body.codigo) {
-                redirect += '?codigo=' +
-                    encodeURIComponent(
-                        codigo(req.body.codigo)
-                    );
-            }
-        }
-
-        res.json({
+        return res.json({
             user: req.session.user,
-            redirect
+
+            redirect: u.rol === 'ADMIN'
+                ? '/dashboard'
+                : '/en-vivo'
         });
     }));
 
     // ==================================
-    // CERRAR SESION
+    // LOGOUT
     // ==================================
 
     router.post('/logout', wrap(async (req, res) => {
-
         const sid = req.sessionID;
 
         await new Promise((resolve, reject) => {
@@ -316,40 +335,43 @@ router.use('/registro', require('./registro'));
 
         io.in(`sesion:${sid}`).disconnectSockets(true);
 
-        res.clearCookie('civa2.sid', { path: '/' });
+        res.clearCookie('civa2.sid', {
+            path: '/'
+        });
 
-        res.json({ mensaje: 'Sesión cerrada.' });
+        res.json({
+            mensaje: 'Sesión cerrada.'
+        });
     }));
 
     // ==================================
-    // PROTEGER EL RESTO DE LA API
+    // PROTEGER API
     // ==================================
 
     router.use(wrap(async (req, res, next) => {
+        const sesion = req.session?.user;
 
-        if (!req.session?.user?.id) {
+        if (!sesion?.id) {
             fail(401, 'Inicie sesión.');
         }
 
-        const user = await usuarioActual(
-            req.session.user.id
-        );
+        const user = await usuarioActual(sesion.id);
 
         if (
             !user ||
-            user.rol !== req.session.user.rol ||
+            user.rol !== sesion.rol ||
             !['ADMIN', 'CLIENTE'].includes(user.rol)
         ) {
             fail(401, 'Sesión no autorizada.');
         }
 
         req.user = user;
+
         next();
     }));
 
     function admin(req, res, next) {
-
-        if (req.user.rol !== 'ADMIN') {
+        if (req.user?.rol !== 'ADMIN') {
             return res.status(403).json({
                 error: 'Acceso exclusivo del administrador.'
             });
@@ -359,7 +381,9 @@ router.use('/registro', require('./registro'));
     }
 
     const filtro = req =>
-        req.user.rol === 'ADMIN' ? null : req.user.id;
+        req.user.rol === 'ADMIN'
+            ? null
+            : req.user.id;
 
     // ==================================
     // CONSULTAS DE ENCOMIENDAS
@@ -367,6 +391,7 @@ router.use('/registro', require('./registro'));
 
     const consultaEnvios = `
         SELECT
+            e.id,
             v.codigo,
             v.descripcion,
             v.origen,
@@ -389,18 +414,22 @@ router.use('/registro', require('./registro'));
             e.destinatario_nombre,
             e.destinatario_telefono
         FROM v_ultima_posicion v
-        JOIN encomiendas e ON e.id = v.encomienda_id
+        JOIN encomiendas e
+            ON e.id = v.encomienda_id
     `;
 
-    function enriquecer(d) {
+    function enriquecer(envio) {
+        const segundos = calcularETA(envio);
+
         return {
-            ...d,
-            eta: calcularETA(d)
+            ...envio,
+            eta: segundos,
+            eta_demo_segundos: segundos,
+            gps_simulado: envio.fuente === 'MANUAL'
         };
     }
 
     async function obtenerEnvio(req, code) {
-
         const { rows } = await db.query(
             consultaEnvios + `
                 WHERE e.codigo = $1
@@ -413,14 +442,20 @@ router.use('/registro', require('./registro'));
         );
 
         if (!rows.length) {
-            fail(404, 'Encomienda no encontrada o no autorizada.');
+            fail(
+                404,
+                'Encomienda no encontrada o no autorizada.'
+            );
         }
 
         return enriquecer(rows[0]);
     }
 
-    router.get('/encomiendas', wrap(async (req, res) => {
+    // ==================================
+    // LISTAR ENCOMIENDAS
+    // ==================================
 
+    router.get('/encomiendas', wrap(async (req, res) => {
         const { rows } = await db.query(
             consultaEnvios + `
                 WHERE (
@@ -437,13 +472,14 @@ router.use('/registro', require('./registro'));
 
     router.get(
         '/encomiendas/:codigo',
+
         wrap(async (req, res) => {
-            res.json(
-                await obtenerEnvio(
-                    req,
-                    codigo(req.params.codigo)
-                )
+            const envio = await obtenerEnvio(
+                req,
+                codigo(req.params.codigo)
             );
+
+            res.json(envio);
         })
     );
 
@@ -453,8 +489,8 @@ router.use('/registro', require('./registro'));
 
     router.get(
         '/encomiendas/:codigo/historial',
-        wrap(async (req, res) => {
 
+        wrap(async (req, res) => {
             const code = codigo(req.params.codigo);
 
             await obtenerEnvio(req, code);
@@ -465,11 +501,12 @@ router.use('/registro', require('./registro'));
                     ST_Y(p.geom) AS lat,
                     ST_X(p.geom) AS lng,
                     p.velocidad,
+                    p.rumbo,
                     p.fecha_gps,
                     p.fuente
                 FROM posiciones p
                 JOIN encomiendas e
-                  ON e.id = p.encomienda_id
+                    ON e.id = p.encomienda_id
                 WHERE e.codigo = $1
                   AND (
                     $2::int IS NULL
@@ -486,36 +523,50 @@ router.use('/registro', require('./registro'));
     );
 
     // ==================================
-    // GENERACION QR REAL
+    // RUTA PLANIFICADA OPENROUTESERVICE
     // ==================================
 
     router.get(
-    '/encomiendas/:codigo/qr',
+        '/encomiendas/:codigo/ruta-demo',
 
-    wrap(async (req, res) => {
+        wrap(async (req, res) => {
+            const envio = await obtenerEnvio(
+                req,
+                codigo(req.params.codigo)
+            );
 
-        const envio = await obtenerEnvio(
-            req,
-            codigo(req.params.codigo)
-        );
+            const ruta = obtenerRutaDemo(envio);
 
-        const imagen = await generarQR(envio.codigo);
+            return res.json(ruta);
+        })
+    );
 
-        res.set('Cache-Control', 'private, no-store');
+    // ==================================
+    // GENERAR QR REAL
+    // ==================================
 
-        res.type('png').send(imagen);
-    })
-);
+    router.get(
+        '/encomiendas/:codigo/qr',
 
-// ======================================
-// ESCANEAR QR DE ENCOMIENDA
-// ======================================
+        wrap(async (req, res) => {
+            const envio = await obtenerEnvio(
+                req,
+                codigo(req.params.codigo)
+            );
 
-router.post(
-    '/qr/escanear',
+            const imagen = await generarQR(envio.codigo);
 
-    wrap(async (req, res) => {
+            res.set('Cache-Control', 'private, no-store');
 
+            res.type('png').send(imagen);
+        })
+    );
+
+    // ==================================
+    // ESCANEAR QR
+    // ==================================
+
+    router.post('/qr/escanear', wrap(async (req, res) => {
         const contenido = texto(
             req.body?.contenido,
             2048
@@ -532,19 +583,25 @@ router.post(
 
         const envio = await obtenerEnvio(req, code);
 
-        return res.json(envio);
-    })
-);
+        res.json(envio);
+    }));
 
     // ==================================
     // VALIDAR DATOS DE ENCOMIENDA
     // ==================================
 
     async function datosEnvio(body) {
-
         const cliente = entero(body.cliente_id);
-        const conductor = entero(body.conductor_id, false);
-        const vehiculo = entero(body.vehiculo_id, false);
+
+        const conductor = entero(
+            body.conductor_id,
+            false
+        );
+
+        const vehiculo = entero(
+            body.vehiculo_id,
+            false
+        );
 
         const peso = Number(body.peso_kg);
 
@@ -561,7 +618,8 @@ router.post(
             SELECT c.usuario_id
             FROM clientes c
             JOIN usuarios u ON u.id = c.usuario_id
-            WHERE c.usuario_id = $1 AND u.activo
+            WHERE c.usuario_id = $1
+              AND u.activo = true
             `,
             [cliente]
         );
@@ -571,9 +629,13 @@ router.post(
         }
 
         if (vehiculo) {
-
             const { rows } = await db.query(
-                'SELECT id FROM vehiculos WHERE id = $1 AND activo',
+                `
+                SELECT id
+                FROM vehiculos
+                WHERE id = $1
+                  AND activo = true
+                `,
                 [vehiculo]
             );
 
@@ -583,12 +645,12 @@ router.post(
         }
 
         if (conductor) {
-
             const { rows } = await db.query(
                 `
                 SELECT id, vehiculo_id
                 FROM conductores
-                WHERE id = $1 AND activo
+                WHERE id = $1
+                  AND activo = true
                 `,
                 [conductor]
             );
@@ -601,7 +663,10 @@ router.post(
                 vehiculo &&
                 rows[0].vehiculo_id !== vehiculo
             ) {
-                fail(400, 'El conductor no está asignado a ese vehículo.');
+                fail(
+                    400,
+                    'El conductor no está asignado a ese vehículo.'
+                );
             }
         }
 
@@ -622,34 +687,47 @@ router.post(
     // REGISTRAR ENCOMIENDA
     // ==================================
 
-    router.post('/encomiendas', admin, wrap(async (req, res) => {
+    router.post(
+        '/encomiendas',
+        admin,
 
-        const code = codigo(req.body.codigo);
-        const datos = await datosEnvio(req.body);
+        wrap(async (req, res) => {
+            const code = codigo(req.body.codigo);
+            const datos = await datosEnvio(req.body);
 
-        await db.query(
-            `
-            INSERT INTO encomiendas (
-                codigo, descripcion, origen, destino,
-                peso_kg, destinatario_nombre,
-                destinatario_telefono, cliente_id,
-                conductor_id, vehiculo_id
-            )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-            `,
-            [code, ...datos]
-        );
+            await db.query(
+                `
+                INSERT INTO encomiendas (
+                    codigo,
+                    descripcion,
+                    origen,
+                    destino,
+                    peso_kg,
+                    destinatario_nombre,
+                    destinatario_telefono,
+                    cliente_id,
+                    conductor_id,
+                    vehiculo_id
+                )
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                `,
+                [code, ...datos]
+            );
 
-        io.to('admin').to(`cliente:${datos[6]}`)
-            .emit('encomienda:actualizada', { codigo: code });
+            io.to('admin')
+                .to(`cliente:${datos[6]}`)
+                .emit('encomienda:actualizada', {
+                    codigo: code
+                });
 
-        res.status(201).json(
-            await obtenerEnvio(req, code)
-        );
-    }));
+            res.status(201).json(
+                await obtenerEnvio(req, code)
+            );
+        })
+    );
 
     // ==================================
-    // EDITAR ENCOMIENDA REGISTRADA
+    // EDITAR ENCOMIENDA
     // ==================================
 
     router.put(
@@ -657,20 +735,26 @@ router.post(
         admin,
 
         wrap(async (req, res) => {
-
             const code = codigo(req.params.codigo);
 
-            const anterior = await obtenerEnvio(req, code);
+            const anterior = await obtenerEnvio(
+                req,
+                code
+            );
 
             if (anterior.estado !== 'REGISTRADA') {
-                fail(409, 'Solo se editan encomiendas registradas.');
+                fail(
+                    409,
+                    'Solo se editan encomiendas registradas.'
+                );
             }
 
             const datos = await datosEnvio(req.body);
 
             const result = await db.query(
                 `
-                UPDATE encomiendas SET
+                UPDATE encomiendas
+                SET
                     descripcion = $1,
                     origen = $2,
                     destino = $3,
@@ -705,177 +789,162 @@ router.post(
     // ACTUALIZAR ESTADO
     // ==================================
 
-    
-router.patch(
-    '/encomiendas/:codigo/estado',
-    admin,
+    router.patch(
+        '/encomiendas/:codigo/estado',
+        admin,
 
-    wrap(async (req, res) => {
+        wrap(async (req, res) => {
+            const code = codigo(req.params.codigo);
 
-        const code = codigo(req.params.codigo);
+            const nuevo = texto(
+                req.body?.estado,
+                20
+            ).toUpperCase();
 
-        const nuevo = texto(
-            req.body?.estado,
-            20
-        ).toUpperCase();
+            const transiciones = {
+                REGISTRADA: ['EN_RUTA'],
+                EN_RUTA: ['ENTREGADA', 'INCIDENCIA'],
+                INCIDENCIA: ['EN_RUTA'],
+                ENTREGADA: []
+            };
 
-        const transiciones = {
-            REGISTRADA: ['EN_RUTA'],
-            EN_RUTA: ['ENTREGADA', 'INCIDENCIA'],
-            INCIDENCIA: ['EN_RUTA'],
-            ENTREGADA: []
-        };
-
-        if (!Object.hasOwn(transiciones, nuevo)) {
-            fail(400, 'Estado no válido.');
-        }
-
-        const client = await db.connect();
-
-        let envio;
-
-        try {
-
-            await client.query('BEGIN');
-
-            const { rows } = await client.query(
-                `
-                SELECT
-                    id,
-                    codigo,
-                    estado,
-                    cliente_id,
-                    conductor_id,
-                    vehiculo_id
-                FROM encomiendas
-                WHERE codigo = $1
-                FOR UPDATE
-                `,
-                [code]
-            );
-
-            envio = rows[0];
-
-            if (!envio) {
-                fail(404, 'Encomienda no encontrada.');
+            if (!Object.hasOwn(transiciones, nuevo)) {
+                fail(400, 'Estado no válido.');
             }
 
-            if (envio.estado !== nuevo) {
+            const client = await db.connect();
 
-                if (
-                    !transiciones[envio.estado]?.includes(nuevo)
-                ) {
-                    fail(
-                        409,
-                        `No se permite cambiar de ${envio.estado} a ${nuevo}.`
-                    );
-                }
+            let envio;
 
-                // Validar el transporte antes del despacho.
+            try {
+                await client.query('BEGIN');
 
-                if (nuevo === 'EN_RUTA') {
-
-                    if (!envio.conductor_id || !envio.vehiculo_id) {
-                        fail(
-                            409,
-                            'Primero debes asignar un conductor y un vehículo.'
-                        );
-                    }
-
-                    const transporte = await client.query(
-                        `
-                        SELECT c.id
-                        FROM conductores c
-                        INNER JOIN vehiculos v
-                            ON v.id = c.vehiculo_id
-                        WHERE c.id = $1
-                          AND v.id = $2
-                          AND c.activo = true
-                          AND v.activo = true
-                        `,
-                        [
-                            envio.conductor_id,
-                            envio.vehiculo_id
-                        ]
-                    );
-
-                    if (!transporte.rowCount) {
-                        fail(
-                            409,
-                            'El conductor y el vehículo deben estar activos y correctamente asignados.'
-                        );
-                    }
-                }
-
-                // Tipos explícitos para evitar errores SQL.
-
-                await client.query(
+                const { rows } = await client.query(
                     `
-                    UPDATE encomiendas
-                    SET
-                        estado = $1::varchar(20),
-
-                        fecha_entrega = CASE
-                            WHEN $1::varchar(20) = 'ENTREGADA'
-                                THEN NOW()
-                            ELSE fecha_entrega
-                        END
-
-                    WHERE id = $2::integer
+                    SELECT *
+                    FROM encomiendas
+                    WHERE codigo = $1
+                    FOR UPDATE
                     `,
-                    [
-                        nuevo,
-                        envio.id
-                    ]
+                    [code]
                 );
+
+                envio = rows[0];
+
+                if (!envio) {
+                    fail(404, 'Encomienda no encontrada.');
+                }
+
+                if (envio.estado !== nuevo) {
+                    if (
+                        !transiciones[envio.estado]
+                            ?.includes(nuevo)
+                    ) {
+                        fail(
+                            409,
+                            'Cambio de estado no permitido.'
+                        );
+                    }
+
+                    if (nuevo === 'EN_RUTA') {
+                        if (
+                            !envio.conductor_id ||
+                            !envio.vehiculo_id
+                        ) {
+                            fail(
+                                409,
+                                'Asigne un conductor y vehículo.'
+                            );
+                        }
+
+                        const transporte = await client.query(
+                            `
+                            SELECT c.id
+                            FROM conductores c
+                            JOIN vehiculos v
+                                ON v.id = c.vehiculo_id
+                            WHERE c.id = $1
+                              AND v.id = $2
+                              AND c.activo = true
+                              AND v.activo = true
+                            `,
+                            [
+                                envio.conductor_id,
+                                envio.vehiculo_id
+                            ]
+                        );
+
+                        if (!transporte.rowCount) {
+                            fail(
+                                409,
+                                'El conductor y vehículo deben estar activos y correctamente asignados.'
+                            );
+                        }
+                    }
+
+                    await client.query(
+                        `
+                        UPDATE encomiendas
+                        SET
+                            estado = $1::varchar(20),
+
+                            fecha_entrega = CASE
+                                WHEN $1::varchar(20) = 'ENTREGADA'
+                                    THEN NOW()
+                                ELSE fecha_entrega
+                            END
+
+                        WHERE id = $2::integer
+                        `,
+                        [nuevo, envio.id]
+                    );
+                }
+
+                await client.query('COMMIT');
+
+            } catch (error) {
+                await client.query('ROLLBACK')
+                    .catch(console.error);
+
+                console.error(
+                    '[ERROR CAMBIO ESTADO]',
+                    error.code,
+                    error.message
+                );
+
+                throw error;
+
+            } finally {
+                client.release();
             }
 
-            await client.query('COMMIT');
+            io.to('admin')
+                .to(`cliente:${envio.cliente_id}`)
+                .emit('encomienda:actualizada', {
+                    codigo: code,
+                    estado: nuevo
+                });
 
-        } catch (error) {
-
-            await client.query('ROLLBACK').catch(console.error);
-
-            console.error('[CAMBIO DE ESTADO]', {
-                codigo: code,
-                estado: nuevo,
-                sqlstate: error.code,
-                mensaje: error.message
-            });
-
-            throw error;
-
-        } finally {
-
-            client.release();
-        }
-
-        io.to('admin')
-            .to(`cliente:${envio.cliente_id}`)
-            .emit('encomienda:actualizada', {
-                codigo: code,
-                estado: nuevo
-            });
-
-        const actualizado = await obtenerEnvio(req, code);
-
-        return res.json(actualizado);
-    })
-);
-
+            res.json(await obtenerEnvio(req, code));
+        })
+    );
 
     // ==================================
-    // CATALOGOS ADMINISTRATIVOS
+    // LISTAR CLIENTES
     // ==================================
 
     router.get('/clientes', admin, wrap(async (req, res) => {
-
         const { rows } = await db.query(
             `
             SELECT
-                u.id, u.nombres, u.apellidos,
-                u.dni, u.email, u.telefono,
-                u.activo, c.ruc
+                u.id,
+                u.nombres,
+                u.apellidos,
+                u.dni,
+                u.email,
+                u.telefono,
+                u.activo,
+                c.ruc
             FROM clientes c
             JOIN usuarios u ON u.id = c.usuario_id
             ORDER BY u.id DESC
@@ -886,11 +955,10 @@ router.patch(
     }));
 
     // ==================================
-    // CREAR O EDITAR CLIENTE
+    // CREAR Y EDITAR CLIENTE
     // ==================================
 
     async function guardarCliente(req, res) {
-
         const id = req.params.id
             ? entero(req.params.id)
             : null;
@@ -915,49 +983,70 @@ router.patch(
             ? await bcrypt.hash(password(b.password), 12)
             : null;
 
+        const activo = b.activo === undefined
+            ? null
+            : booleano(b.activo);
+
         const client = await db.connect();
 
         try {
-
             await client.query('BEGIN');
 
             if (!id) {
-
                 const { rows } = await client.query(
                     `
                     INSERT INTO usuarios (
-                        rol_id, nombres, apellidos,
-                        dni, email, telefono, password_hash
+                        rol_id,
+                        nombres,
+                        apellidos,
+                        dni,
+                        email,
+                        telefono,
+                        password_hash,
+                        activo
                     )
-                    VALUES (2,$1,$2,$3,$4,$5,$6)
+                    VALUES (2,$1,$2,$3,$4,$5,$6,$7)
                     RETURNING id
                     `,
-                    [...datos, hash]
+                    [...datos, hash, activo ?? true]
                 );
 
                 await client.query(
                     `
-                    INSERT INTO clientes (usuario_id, ruc)
+                    INSERT INTO clientes (
+                        usuario_id,
+                        ruc
+                    )
                     VALUES ($1,$2)
                     `,
                     [rows[0].id, ruc]
                 );
 
             } else {
-
                 const result = await client.query(
                     `
                     UPDATE usuarios
-                    SET nombres = $1,
+                    SET
+                        nombres = $1,
                         apellidos = $2,
                         dni = $3,
                         email = $4,
                         telefono = $5,
-                        password_hash =
-                            COALESCE($6, password_hash)
-                    WHERE id = $7 AND rol_id = 2
+
+                        password_hash = COALESCE(
+                            $6,
+                            password_hash
+                        ),
+
+                        activo = COALESCE(
+                            $7::boolean,
+                            activo
+                        )
+
+                    WHERE id = $8
+                      AND rol_id = 2
                     `,
-                    [...datos, hash, id]
+                    [...datos, hash, activo, id]
                 );
 
                 if (!result.rowCount) {
@@ -966,7 +1055,8 @@ router.patch(
 
                 await client.query(
                     `
-                    UPDATE clientes SET ruc = $1
+                    UPDATE clientes
+                    SET ruc = $1
                     WHERE usuario_id = $2
                     `,
                     [ruc, id]
@@ -975,34 +1065,49 @@ router.patch(
 
             await client.query('COMMIT');
 
+            if (id && activo === false) {
+                io.in(`cliente:${id}`)
+                    .disconnectSockets(true);
+            }
+
             res.status(id ? 200 : 201).json({
                 mensaje: 'Cliente guardado correctamente.'
             });
 
-        } catch (err) {
+        } catch (error) {
+            await client.query('ROLLBACK')
+                .catch(console.error);
 
-            await client.query('ROLLBACK');
-            throw err;
+            throw error;
 
         } finally {
-
             client.release();
         }
     }
 
-    router.post('/clientes', admin, wrap(guardarCliente));
-    router.put('/clientes/:id', admin, wrap(guardarCliente));
+    router.post(
+        '/clientes',
+        admin,
+        wrap(guardarCliente)
+    );
+
+    router.put(
+        '/clientes/:id',
+        admin,
+        wrap(guardarCliente)
+    );
 
     // ==================================
-    // VEHICULOS Y CONDUCTORES
+    // CONFIGURACION DE CATALOGOS
     // ==================================
 
     const catalogos = {
-
         vehiculos: {
-
             columnas: [
-                'placa', 'marca', 'modelo', 'segursat_id'
+                'placa',
+                'marca',
+                'modelo',
+                'segursat_id'
             ],
 
             valores: b => [
@@ -1014,12 +1119,15 @@ router.patch(
         },
 
         conductores: {
-
             columnas: [
-                'nombres', 'apellidos', 'dni',
-                'telefono', 'licencia',
+                'nombres',
+                'apellidos',
+                'dni',
+                'telefono',
+                'licencia',
                 'categoria_licencia',
-                'licencia_vence', 'vehiculo_id'
+                'licencia_vence',
+                'vehiculo_id'
             ],
 
             valores: b => [
@@ -1035,61 +1143,107 @@ router.patch(
         }
     };
 
-    // Los nombres de tablas y columnas proceden
-    // exclusivamente de esta configuracion fija.
+    // ==================================
+    // CRUD VEHICULOS Y CONDUCTORES
+    // ==================================
 
     for (const [tabla, config] of Object.entries(catalogos)) {
+        router.get(
+            '/' + tabla,
+            admin,
 
-        router.get('/' + tabla, admin, wrap(async (req, res) => {
+            wrap(async (req, res) => {
+                const { rows } = await db.query(
+                    `SELECT * FROM ${tabla} ORDER BY id DESC`
+                );
 
-            const { rows } = await db.query(
-                `SELECT * FROM ${tabla} ORDER BY id DESC`
-            );
+                res.json(rows);
+            })
+        );
 
-            res.json(rows);
-        }));
+        router.post(
+            '/' + tabla,
+            admin,
 
-        router.post('/' + tabla, admin, wrap(async (req, res) => {
+            wrap(async (req, res) => {
+                const valores = config.valores(req.body);
 
-            const valores = config.valores(req.body);
+                const columnas = [
+                    ...config.columnas,
+                    'activo'
+                ];
 
-            const params = valores.map(
-                (_, i) => `$${i + 1}`
-            ).join(',');
+                valores.push(
+                    booleano(req.body.activo)
+                );
 
-            const { rows } = await db.query(
-                `
-                INSERT INTO ${tabla} (
-                    ${config.columnas.join(',')}
-                )
-                VALUES (${params})
-                RETURNING *
-                `,
-                valores
-            );
+                const params = valores.map(
+                    (_, i) => `$${i + 1}`
+                ).join(',');
 
-            res.status(201).json(rows[0]);
-        }));
+                const { rows } = await db.query(
+                    `
+                    INSERT INTO ${tabla} (
+                        ${columnas.join(',')}
+                    )
+                    VALUES (${params})
+                    RETURNING *
+                    `,
+                    valores
+                );
+
+                res.status(201).json(rows[0]);
+            })
+        );
 
         router.put(
             '/' + tabla + '/:id',
             admin,
 
             wrap(async (req, res) => {
-
                 const id = entero(req.params.id);
-                const valores = config.valores(req.body);
+
+                const valores = config.valores(
+                    req.body
+                );
+
+                const activo = req.body.activo === undefined
+                    ? null
+                    : booleano(req.body.activo);
+
+                const fk = tabla === 'conductores'
+                    ? 'conductor_id'
+                    : 'vehiculo_id';
+
+                if (activo === false) {
+                    const { rowCount } = await db.query(
+                        `
+                        SELECT id
+                        FROM encomiendas
+                        WHERE ${fk} = $1
+                          AND estado IN ('EN_RUTA','INCIDENCIA')
+                        LIMIT 1
+                        `,
+                        [id]
+                    );
+
+                    if (rowCount) {
+                        fail(
+                            409,
+                            'El registro tiene encomiendas activas.'
+                        );
+                    }
+                }
 
                 if (tabla === 'conductores') {
-
                     const { rows } = await db.query(
                         `
                         SELECT e.id
                         FROM encomiendas e
                         JOIN conductores c
-                          ON c.id = e.conductor_id
+                            ON c.id = e.conductor_id
                         WHERE c.id = $1
-                          AND e.estado IN ('EN_RUTA', 'INCIDENCIA')
+                          AND e.estado IN ('EN_RUTA','INCIDENCIA')
                           AND c.vehiculo_id IS DISTINCT FROM $2::int
                         LIMIT 1
                         `,
@@ -1097,7 +1251,10 @@ router.patch(
                     );
 
                     if (rows.length) {
-                        fail(409, 'El conductor tiene encomiendas activas.');
+                        fail(
+                            409,
+                            'El conductor tiene encomiendas activas.'
+                        );
                     }
                 }
 
@@ -1105,14 +1262,22 @@ router.patch(
                     (c, i) => `${c} = $${i + 1}`
                 ).join(',');
 
+                const indiceActivo = valores.length + 1;
+                const indiceId = valores.length + 2;
+
                 const { rows } = await db.query(
                     `
                     UPDATE ${tabla}
-                    SET ${columnas}
-                    WHERE id = $${valores.length + 1}
+                    SET
+                        ${columnas},
+                        activo = COALESCE(
+                            $${indiceActivo}::boolean,
+                            activo
+                        )
+                    WHERE id = $${indiceId}
                     RETURNING *
                     `,
-                    [...valores, id]
+                    [...valores, activo, id]
                 );
 
                 if (!rows.length) {
