@@ -5,6 +5,10 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 
 const {
+    sugerirDirecciones
+} = require('./ors');
+
+const {
     calcularETA,
     obtenerRutaDemo
 } = require('./gps');
@@ -380,6 +384,57 @@ module.exports = function buildRouter(io) {
         next();
     }
 
+    let consultasGeo = [];
+
+    router.get(
+        '/geo/sugerencias',
+        admin,
+
+        wrap(async (req, res) => {
+
+            const q = String(
+                req.query.q || ''
+            ).trim();
+
+            if (q.length < 3 || q.length > 160) {
+                return res.json([]);
+            }
+
+            const ahora = Date.now();
+
+            consultasGeo = consultasGeo.filter(
+                fecha => ahora - fecha < 60000
+            );
+
+            // Limite global de nuestra aplicacion.
+            if (consultasGeo.length >= 30) {
+                return res.status(429).json({
+                    error: 'Límite temporal de búsqueda alcanzado.'
+                });
+            }
+
+            consultasGeo.push(ahora);
+
+            try {
+                const resultados =
+                    await sugerirDirecciones(q);
+
+                return res.json(resultados);
+
+            } catch (error) {
+
+                console.error(
+                    '[GEO]',
+                    error.message
+                );
+
+                return res.status(503).json({
+                    error: 'Buscador temporalmente no disponible. Puedes escribir la dirección manualmente.'
+                });
+            }
+        })
+    );
+
     const filtro = req =>
         req.user.rol === 'ADMIN'
             ? null
@@ -537,7 +592,9 @@ module.exports = function buildRouter(io) {
 
             const ruta = obtenerRutaDemo(envio);
 
-            return res.json(ruta);
+           return res.json(
+            obtenerRutaDemo(envio)
+        );
         })
     );
 

@@ -1,76 +1,150 @@
+
 const BASE_URL = 'https://api.heigit.org';
 
 const cache = new Map();
+const cacheSugerencias = new Map();
 
-// ======================================
-// COMUNICACION CON LA API
-// ======================================
+function guardarCache(mapa, key, value) {
+    if (mapa.size >= 300) {
+        mapa.delete(mapa.keys().next().value);
+    }
+
+    mapa.set(key, value);
+}
 
 async function solicitar(endpoint, options = {}) {
     const key = String(
         process.env.ORS_API_KEY || ''
     ).trim();
 
-    if (
-        !key ||
-        key === 'PEGA_AQUI_TU_API_KEY' ||
-        key === 'TU_CLAVE_DE_HEIGIT'
-    ) {
-        throw new Error(
-            'Configura ORS_API_KEY en .env'
-        );
+    if (!key) {
+        throw new Error('Configura ORS_API_KEY en .env');
     }
 
-    const url = `${BASE_URL}${endpoint}`;
+    const response = await fetch(
+        BASE_URL + endpoint,
+        {
+            ...options,
 
-    const servicio = endpoint.startsWith('/pelias')
-        ? 'Geocodificación'
-        : 'Cálculo de ruta';
+            headers: {
+                Authorization: key,
+                Accept: 'application/geo+json, application/json, */*',
+                ...options.headers
+            },
 
-    console.log(`[ORS] ${servicio}...`);
-
-    const response = await fetch(url, {
-        ...options,
-
-        headers: {
-            Authorization: key,
-
-            Accept: 'application/json, application/geo+json, */*',
-
-            ...options.headers
-        },
-
-        signal: AbortSignal.timeout(30000)
-    });
-
-    const contenido = await response.text();
+            signal: AbortSignal.timeout(25000)
+        }
+    );
 
     if (!response.ok) {
         throw new Error(
-            `[ORS - ${servicio}] HTTP ${response.status}: ${
-                contenido.replaceAll(key, '[REDACTADO]').slice(0, 800)
-            }`
+            `Servicio geográfico: HTTP ${response.status}`
         );
     }
 
-    let data;
+    return response.json();
+}
 
-    try {
-        data = JSON.parse(contenido);
+function convertirLugar(feature) {
+    const p = feature?.properties || {};
+    const coords = feature?.geometry?.coordinates;
 
-    } catch {
-        throw new Error(
-            `[ORS - ${servicio}] Respuesta JSON inválida.`
-        );
+    if (
+        !Array.isArray(coords) ||
+        coords.length < 2 ||
+        !coords.slice(0, 2).every(Number.isFinite)
+    ) {
+        return null;
     }
 
-    console.log(`[ORS] ${servicio}: OK`);
+    const [lng, lat] = coords;
 
-    return data;
+    if (
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+    ) {
+        return null;
+    }
+
+    const nombre = String(
+        p.label || p.name || ''
+    ).trim();
+
+    if (!nombre) return null;
+
+    return {
+        nombre,
+        departamento: p.region || '',
+        provincia: p.county || '',
+        localidad: p.locality || '',
+        calle: p.street || '',
+        coordenadas: [lng, lat],
+        lat,
+        lng
+    };
 }
 
 // ======================================
-// CONVERTIR DIRECCION A COORDENADAS
+// BUSCAR SUGERENCIAS AUTOMATICAS
+// ======================================
+
+async function sugerirDirecciones(texto) {
+    const valor = String(texto || '').trim();
+
+    if (valor.length < 3 || valor.length > 160) {
+        return [];
+    }
+
+    const key = valor.toLowerCase();
+
+    if (cacheSugerencias.has(key)) {
+        return cacheSugerencias.get(key);
+    }
+
+    const params = new URLSearchParams({
+        text: valor,
+        'boundary.country': 'PER',
+        size: '6'
+    });
+
+    const data = await solicitar(
+        `/pelias/v1/autocomplete?${params}`
+    );
+
+    const resultados = [];
+    const usados = new Set();
+
+    for (const feature of data.features || []) {
+        const lugar = convertirLugar(feature);
+
+        if (!lugar) continue;
+
+        // El esquema original permite 80 caracteres.
+        // No recortamos direcciones de forma silenciosa.
+        if (lugar.nombre.length > 80) continue;
+
+        const id = lugar.nombre.toLowerCase();
+
+        if (usados.has(id)) continue;
+
+        usados.add(id);
+
+        guardarCache(cache, id, lugar);
+
+        resultados.push(lugar);
+    }
+
+    guardarCache(
+        cacheSugerencias,
+        key,
+        resultados
+    );
+
+    return resultados;
+}
+
+// ======================================
+// GEOCODIFICAR DIRECCION MANUAL
 // ======================================
 
 async function geocodificar(direccion) {
@@ -93,65 +167,39 @@ async function geocodificar(direccion) {
     });
 
     const data = await solicitar(
-        `/pelias/v1/search?${params.toString()}`
+        `/pelias/v1/search?${params}`
     );
 
-    const feature = data.features?.[0];
+    const lugar = convertirLugar(
+        data.features?.[0]
+    );
 
-    const coordenadas =
-        feature?.geometry?.coordinates;
-
-    if (
-        !Array.isArray(coordenadas) ||
-        coordenadas.length < 2 ||
-        !coordenadas.slice(0, 2).every(Number.isFinite)
-    ) {
+    if (!lugar) {
         throw new Error(
-            `No se encontró la dirección: ${texto}`
+            'No se encontró una ubicación para la dirección.'
         );
     }
 
-    const resultado = {
-        coordenadas: coordenadas.slice(0, 2),
+    guardarCache(cache, key, lugar);
 
-        nombre:
-            feature.properties?.label || texto
-    };
-
-    if (cache.size >= 200) {
-        cache.delete(
-            cache.keys().next().value
-        );
-    }
-
-    cache.set(key, resultado);
-
-    console.log(
-        `[ORS] Lugar encontrado: ${resultado.nombre}`
-    );
-
-    return resultado;
+    return lugar;
 }
 
 // ======================================
-// CALCULAR RUTA POR CARRETERA
+// CALCULAR RECORRIDO POR CARRETERA
 // ======================================
 
 async function calcularRuta(origen, destino) {
     const salida = await geocodificar(origen);
-
     const llegada = await geocodificar(destino);
 
     const data = await solicitar(
         '/openrouteservice/v2/directions/driving-car/geojson',
-
         {
             method: 'POST',
 
             headers: {
-                'Content-Type': 'application/json; charset=utf-8',
-
-                Accept: 'application/geo+json, application/json, */*'
+                'Content-Type': 'application/json'
             },
 
             body: JSON.stringify({
@@ -165,56 +213,42 @@ async function calcularRuta(origen, destino) {
         }
     );
 
-    const ruta = data.features?.[0];
+    const feature = data.features?.[0];
 
-    const coordenadas =
-        ruta?.geometry?.coordinates;
+    const coords = feature?.geometry?.coordinates;
 
     if (
-        !Array.isArray(coordenadas) ||
-        coordenadas.length < 2
+        !Array.isArray(coords) ||
+        coords.length < 2 ||
+        !coords.every(p =>
+            Array.isArray(p) &&
+            Number.isFinite(p[0]) &&
+            Number.isFinite(p[1])
+        )
     ) {
         throw new Error(
-            'No se encontró una ruta por carretera.'
+            'No se encontró una ruta vial válida.'
         );
     }
 
-    if (!coordenadas.every(p =>
-        Array.isArray(p) &&
-        Number.isFinite(p[0]) &&
-        Number.isFinite(p[1])
-    )) {
-        throw new Error(
-            'La ruta contiene coordenadas inválidas.'
-        );
-    }
+    const resumen = feature.properties?.summary || {};
 
-    const resumen =
-        ruta.properties?.summary || {};
-
-    const resultado = {
+    return {
         origen: salida.nombre,
         destino: llegada.nombre,
 
-        distancia: resumen.distance,
-        duracion: resumen.duration,
+        distancia: resumen.distance ?? null,
+        duracion: resumen.duration ?? null,
 
-        puntos: coordenadas.map(([lng, lat]) => ({
+        puntos: coords.map(([lng, lat]) => ({
             lat,
             lng
         }))
     };
-
-    console.log('[ORS] Ruta calculada correctamente.');
-
-    return resultado;
 }
 
-// ======================================
-// EXPORTACIONES
-// ======================================
-
 module.exports = {
+    sugerirDirecciones,
     geocodificar,
     calcularRuta
 };

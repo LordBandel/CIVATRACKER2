@@ -23,6 +23,11 @@ import {
     toast
 } from '../components/ui.js';
 
+import {
+    activarDirecciones,
+    normalizarDirecciones
+} from '../core/direcciones.js';
+
 // ======================================
 // TRANSICIONES PERMITIDAS
 // ======================================
@@ -523,8 +528,7 @@ export default async function encomiendasPage() {
             fields,
 
             async body => {
-                body.origen = body.origen.trim();
-                body.destino = body.destino.trim();
+                normalizarDirecciones(body);
 
                 if (
                     body.origen.length > 80 ||
@@ -598,6 +602,8 @@ export default async function encomiendasPage() {
                 await recargar();
             }
         );
+
+        activarDirecciones();
 
         // Limitar los campos según el esquema original.
 

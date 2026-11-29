@@ -10,9 +10,10 @@ import {
     lista,
     params,
     fecha,
-    etaText,
     puntoGPS
 } from '../core/utils.js';
+
+import { crearAnimador } from '../core/gps-animacion.js';
 
 import { layoutPrivado } from '../components/layout.js';
 
@@ -25,6 +26,7 @@ import {
 } from '../components/ui.js';
 
 export default async function monitoreo() {
+
     layoutPrivado(`
         ${encabezado(
             esAdmin()
@@ -38,28 +40,54 @@ export default async function monitoreo() {
 
         ${avisoGPS()}
 
-        <div class="map-layout">
+        <div class="map-layout gps-pro-layout">
 
-            <section class="card">
+            <section class="card gps-sidebar">
 
                 <h3>Encomiendas</h3>
 
                 <p class="muted">
-                    Selecciona un envío para conocer su recorrido.
+                    Selecciona un envío para consultar su ruta.
                 </p>
 
                 <input id="buscar-gps"
-                       placeholder="Buscar código o destino...">
+                       placeholder="Código, origen o destino">
+
+                <select id="filtro-gps">
+                    <option value="">Todos los estados</option>
+                    <option value="REGISTRADA">Registradas</option>
+                    <option value="EN_RUTA">En ruta</option>
+                    <option value="INCIDENCIA">Incidencias</option>
+                    <option value="ENTREGADA">Entregadas</option>
+                </select>
 
                 <div id="lista-gps"
                      class="shipment-list mt-20"></div>
 
             </section>
 
-            <section class="card map-card">
+            <section class="card map-card gps-main-card">
+
+                <div class="gps-toolbar">
+
+                    <div>
+                        <span class="eyebrow">
+                            Seguimiento logístico
+                        </span>
+
+                        <h3 id="map-title">
+                            Mapa de recorrido
+                        </h3>
+                    </div>
+
+                    <button id="centrar-mapa"
+                            class="btn btn-outline btn-small">
+                        Centrar mapa
+                    </button>
+
+                </div>
 
                 <div class="map-legend">
-
                     <span>
                         <i class="legend-planned"></i>
                         Ruta planificada
@@ -67,9 +95,8 @@ export default async function monitoreo() {
 
                     <span>
                         <i class="legend-traveled"></i>
-                        Recorrido registrado
+                        Recorrido simulado
                     </span>
-
                 </div>
 
                 <div id="map"></div>
@@ -83,43 +110,44 @@ export default async function monitoreo() {
     `);
 
     if (!window.L) {
-        throw new Error('No se pudo cargar Leaflet.');
+        throw new Error('Leaflet no está disponible.');
     }
 
     const L = window.L;
 
     const mapa = L.map('map').setView(
-        [-6.7714, -79.84],
-        7
+        [-9.19, -75.02],
+        6
     );
 
     L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
         {
             maxZoom: 16,
+
             attribution:
                 'Tiles &copy; Esri | Rutas &copy; openrouteservice.org | &copy; OpenStreetMap contributors'
         }
     ).addTo(mapa);
 
-    // ==================================
-    // ICONO PERSONALIZADO
-    // ==================================
+    const animador = crearAnimador(L);
 
     const iconoVehiculo = L.divIcon({
         className: 'gps-vehicle-icon',
 
         html: `
             <div class="gps-vehicle">
-                <svg viewBox="0 0 24 24"
-                     width="23"
+
+                <svg width="23"
                      height="23"
+                     viewBox="0 0 24 24"
                      fill="none"
                      stroke="currentColor"
                      stroke-width="1.8">
 
                     <rect x="2" y="5"
-                          width="13" height="12"
+                          width="13"
+                          height="12"
                           rx="2"/>
 
                     <path d="M15 9h4l3 4v4h-7"/>
@@ -128,38 +156,114 @@ export default async function monitoreo() {
                     <circle cx="18" cy="18" r="2"/>
 
                 </svg>
+
             </div>
         `,
 
-        iconSize: [42, 42],
-        iconAnchor: [21, 21]
+        iconSize: [44, 44],
+        iconAnchor: [22, 22]
     });
-
-    // ==================================
-    // ESTADO DEL MONITOREO
-    // ==================================
-
-    const markers = new Map();
 
     let rows = [];
 
     let seleccionado = params.get('codigo') || null;
+
+    let codigoNoDisponible = false;
 
     let rutaPlanificada = null;
     let rutaRealizada = null;
 
     let origenMarker = null;
     let destinoMarker = null;
+    let vehiculoMarker = null;
 
-    let rutaCargada = null;
-
-    let socket = null;
+    let rutaKey = null;
+    let centrarPendiente = true;
 
     let version = 0;
+    let socket = null;
+
     let cargando = false;
     let pendiente = false;
     let cerrado = false;
-    let codigoNoDisponible = false;
+    let refreshTimer = null;
+
+    // ==================================
+    // FUNCIONES DE FORMATO
+    // ==================================
+
+    function km(metros) {
+        if (
+            metros == null ||
+            !Number.isFinite(Number(metros))
+        ) {
+            return '—';
+        }
+
+        return (
+            Number(metros) / 1000
+        ).toLocaleString('es-PE', {
+            maximumFractionDigits: 1
+        }) + ' km';
+    }
+
+    function duracion(segundos) {
+        if (segundos == null) return 'No disponible';
+
+        const n = Math.max(0, Math.ceil(Number(segundos)));
+
+        if (!Number.isFinite(n)) {
+            return 'No disponible';
+        }
+
+        const horas = Math.floor(n / 3600);
+
+        const minutos = Math.floor(
+            (n % 3600) / 60
+        );
+
+        const secs = n % 60;
+
+        return horas
+            ? `${horas} h ${minutos} min`
+            : `${minutos} min ${secs} s`;
+    }
+
+    function llegada(envio, ruta) {
+        if (envio.estado === 'ENTREGADA') {
+            return 'Entregada';
+        }
+
+        if (envio.estado === 'INCIDENCIA') {
+            return 'Seguimiento pausado';
+        }
+
+        const segundos = ruta?.eta_demo_segundos;
+
+        if (segundos == null) {
+            return 'Pendiente de cálculo';
+        }
+
+        if (envio.estado === 'REGISTRADA') {
+            return `${duracion(segundos)} de viaje demo`;
+        }
+
+        if (!envio.vehiculo_id) {
+            return 'Sin vehículo asignado';
+        }
+
+        if (envio.lat == null || envio.lng == null) {
+            return 'Esperando inicio GPS';
+        }
+
+        if (segundos <= 0) {
+            return 'Llegada simulada';
+        }
+
+        return new Date(
+            Date.now() + segundos * 1000
+        ).toLocaleString('es-PE');
+    }
 
     function conexion(texto, online = false) {
         $('conexion').textContent = texto;
@@ -170,15 +274,18 @@ export default async function monitoreo() {
     }
 
     // ==================================
-    // LIMPIAR MAPA
+    // LIMPIAR MAPA Y SELECCION
     // ==================================
 
-    function limpiarRutas() {
+    function limpiarMapa() {
+        animador.detener();
+
         [
             rutaPlanificada,
             rutaRealizada,
             origenMarker,
-            destinoMarker
+            destinoMarker,
+            vehiculoMarker
         ]
             .filter(Boolean)
             .forEach(layer => mapa.removeLayer(layer));
@@ -188,24 +295,45 @@ export default async function monitoreo() {
 
         origenMarker = null;
         destinoMarker = null;
+        vehiculoMarker = null;
 
-        rutaCargada = null;
+        rutaKey = null;
+    }
+
+    function centrarMapa() {
+        if (rutaPlanificada) {
+            mapa.fitBounds(
+                rutaPlanificada.getBounds(),
+                {
+                    padding: [35, 35],
+                    maxZoom: 13
+                }
+            );
+
+        } else if (vehiculoMarker) {
+            mapa.setView(
+                vehiculoMarker.getLatLng(),
+                12
+            );
+        }
     }
 
     // ==================================
-    // LISTADO
+    // LISTADO DE ENCOMIENDAS
     // ==================================
 
     function pintarLista() {
-        const search = $('buscar-gps')
-            .value
-            .trim()
-            .toLowerCase();
+        const texto = $('buscar-gps')
+            .value.trim().toLowerCase();
+
+        const estado = $('filtro-gps').value;
 
         const filtrados = rows.filter(e =>
             `${e.codigo} ${e.origen} ${e.destino}`
                 .toLowerCase()
-                .includes(search)
+                .includes(texto) &&
+
+            (!estado || e.estado === estado)
         );
 
         $('lista-gps').innerHTML = filtrados.length
@@ -224,7 +352,9 @@ export default async function monitoreo() {
                     <strong>${esc(e.codigo)}</strong>
 
                     <small>
-                        ${esc(e.origen)} → ${esc(e.destino)}
+                        ${esc(e.origen)}
+                        →
+                        ${esc(e.destino)}
                     </small>
 
                     ${badge(e.estado)}
@@ -242,213 +372,204 @@ export default async function monitoreo() {
     }
 
     // ==================================
-    // ACTUALIZAR MARCADORES
+    // MOSTRAR RUTA Y MARCADOR
     // ==================================
 
-    function pintarMarcadores() {
-        const visibles = new Set();
-
-        for (const envio of rows) {
-            const punto = puntoGPS(envio);
-
-            if (!punto) continue;
-
-            visibles.add(envio.codigo);
-
-            const popup = document.createElement('div');
-
-            popup.textContent =
-                `${envio.codigo} · ${envio.estado}`;
-
-            if (markers.has(envio.codigo)) {
-                markers.get(envio.codigo)
-                    .setLatLng(punto)
-                    .setPopupContent(popup);
-
-            } else {
-                const marker = L.marker(punto, {
-                    icon: iconoVehiculo
-                })
-                    .addTo(mapa)
-                    .bindPopup(popup);
-
-                marker.on('click', () => {
-                    seleccionar(envio.codigo, false);
-                });
-
-                markers.set(envio.codigo, marker);
-            }
-        }
-
-        for (const [codigo, marker] of markers) {
-            if (!visibles.has(codigo)) {
-                mapa.removeLayer(marker);
-
-                markers.delete(codigo);
-            }
-        }
-    }
-
-    // ==================================
-    // RUTA PLANIFICADA
-    // ==================================
-
-    async function cargarPlanificada(envio, actual, centrar) {
+    function pintarMapa(envio, ruta) {
         const key = JSON.stringify([
             envio.codigo,
             envio.origen,
             envio.destino
         ]);
 
-        if (rutaCargada === key && rutaPlanificada) {
-            if (centrar) {
-                mapa.fitBounds(
-                    rutaPlanificada.getBounds(),
-                    { padding: [35, 35] }
-                );
-            }
-
-            return;
+        if (rutaKey && rutaKey !== key) {
+            limpiarMapa();
         }
 
-        if (rutaCargada && rutaCargada !== key) {
-            limpiarRutas();
-        }
-
-        const data = await api(
-            `/encomiendas/${enc(envio.codigo)}/ruta-demo`
-        );
-
-        if (cerrado || actual !== version) return;
-
-        const puntos = (data.puntos || [])
+        const puntos = (ruta.puntos || [])
             .map(puntoGPS)
             .filter(Boolean);
 
-        if (puntos.length < 2) {
-            return;
+        if (puntos.length > 1 && !rutaPlanificada) {
+
+            rutaPlanificada = L.polyline(
+                puntos,
+                {
+                    color: '#8d76b5',
+                    weight: 5,
+                    opacity: 0.85,
+                    dashArray: '10 8'
+                }
+            ).addTo(mapa);
+
+            origenMarker = L.circleMarker(
+                puntos[0],
+                {
+                    radius: 9,
+                    color: '#ffffff',
+                    weight: 3,
+                    fillColor: '#5b2c83',
+                    fillOpacity: 1
+                }
+            )
+                .addTo(mapa)
+                .bindTooltip('Origen');
+
+            destinoMarker = L.circleMarker(
+                puntos.at(-1),
+                {
+                    radius: 9,
+                    color: '#ffffff',
+                    weight: 3,
+                    fillColor: '#e7267a',
+                    fillOpacity: 1
+                }
+            )
+                .addTo(mapa)
+                .bindTooltip('Destino');
+
+            rutaKey = key;
+
+            centrarPendiente = true;
         }
 
-        if (rutaPlanificada) {
-            mapa.removeLayer(rutaPlanificada);
-        }
-
-        if (origenMarker) {
-            mapa.removeLayer(origenMarker);
-        }
-
-        if (destinoMarker) {
-            mapa.removeLayer(destinoMarker);
-        }
-
-        rutaPlanificada = L.polyline(
-            puntos,
-            {
-                color: '#8d76b5',
-                weight: 5,
-                opacity: 0.75,
-                dashArray: '9 9'
-            }
-        ).addTo(mapa);
-
-        rutaPlanificada.bringToBack();
-
-        origenMarker = L.circleMarker(
-            puntos[0],
-            {
-                radius: 8,
-                color: '#ffffff',
-                weight: 2,
-                fillColor: '#5b2c83',
-                fillOpacity: 1
-            }
-        )
-            .addTo(mapa)
-            .bindTooltip('Origen');
-
-        destinoMarker = L.circleMarker(
-            puntos[puntos.length - 1],
-            {
-                radius: 8,
-                color: '#ffffff',
-                weight: 2,
-                fillColor: '#e7267a',
-                fillOpacity: 1
-            }
-        )
-            .addTo(mapa)
-            .bindTooltip('Destino');
-
-        rutaCargada = key;
-
-        mapa.fitBounds(
-            rutaPlanificada.getBounds(),
-            { padding: [35, 35] }
-        );
-    }
-
-    // ==================================
-    // HISTORIAL DE POSICIONES
-    // ==================================
-
-    async function cargarHistorial(envio, actual) {
-        const data = await api(
-            `/encomiendas/${enc(envio.codigo)}/historial`
-        );
-
-        if (cerrado || actual !== version) return;
-
-        const puntos = lista(data)
+        const recorrido = (ruta.recorrido || [])
             .map(puntoGPS)
             .filter(Boolean);
 
-        if (rutaRealizada) {
+        if (recorrido.length > 1) {
+
+            if (rutaRealizada) {
+                rutaRealizada.setLatLngs(recorrido);
+
+            } else {
+                rutaRealizada = L.polyline(
+                    recorrido,
+                    {
+                        color: '#0f6b5c',
+                        weight: 6,
+                        opacity: 0.95
+                    }
+                ).addTo(mapa);
+            }
+
+        } else if (rutaRealizada) {
             mapa.removeLayer(rutaRealizada);
             rutaRealizada = null;
         }
 
-        if (puntos.length > 1) {
-            rutaRealizada = L.polyline(
-                puntos,
-                {
-                    color: '#0f6b5c',
-                    weight: 5,
-                    opacity: 0.9
-                }
-            ).addTo(mapa);
+        // Si aun no se despacho, el origen es
+        // solamente una referencia planificada.
+        const punto = envio.estado === 'REGISTRADA'
+            ? puntos[0]
+            : puntoGPS(envio);
+
+        if (punto) {
+
+            if (!vehiculoMarker) {
+
+                vehiculoMarker = L.marker(
+                    punto,
+                    {
+                        icon: iconoVehiculo
+                    }
+                ).addTo(mapa);
+
+            } else if (!animador.activo()) {
+                vehiculoMarker.setLatLng(punto);
+            }
+
+            const popup = document.createElement('div');
+
+            popup.textContent =
+                `${envio.codigo} · ${
+                    envio.estado === 'REGISTRADA'
+                        ? 'Origen planificado'
+                        : 'GPS simulado'
+                }`;
+
+            vehiculoMarker.bindPopup(popup);
+
+        } else if (vehiculoMarker) {
+            animador.detener();
+
+            mapa.removeLayer(vehiculoMarker);
+
+            vehiculoMarker = null;
+        }
+
+        if (
+            centrarPendiente &&
+            (rutaPlanificada || vehiculoMarker)
+        ) {
+            centrarMapa();
+            centrarPendiente = false;
         }
     }
 
     // ==================================
-    // INFORMACION DE ENCOMIENDA
+    // ESTADISTICAS DEL RECORRIDO
     // ==================================
 
-    async function detalle(centrar = false) {
-        const actual = ++version;
+    function pintarDetalle(envio, ruta) {
+        const porcentaje =
+            ruta.progreso == null
+                ? null
+                : Math.max(
+                    0,
+                    Math.min(100, Number(ruta.progreso))
+                );
 
-        const envio = rows.find(
-            e => e.codigo === seleccionado
-        );
+        const progreso = Number.isFinite(porcentaje)
+            ? porcentaje
+            : null;
 
-        if (!envio) {
-            limpiarRutas();
+        const mensajes = {
+            CALCULANDO:
+                'Calculando la ruta por carretera...',
 
-            $('map-details').innerHTML = empty(
-                codigoNoDisponible
-                    ? 'La encomienda solicitada no está disponible para tu cuenta.'
-                    : 'Selecciona una encomienda.'
-            );
+            NO_DISPONIBLE:
+                'No se pudo calcular la ruta. Revisa las direcciones y la API de HeiGIT.',
 
-            return;
-        }
+            POSICION_INCOMPATIBLE:
+                'La posición anterior no coincide con la ruta planificada.',
+
+            DISPONIBLE:
+                'Ruta vial de referencia calculada mediante openrouteservice.',
+
+            ERROR:
+                'No se pudo consultar la ruta planificada.'
+        };
+
+        const mensaje =
+            mensajes[ruta.estado_ruta] ||
+            'Ruta pendiente de preparación.';
+
+        const velocidad = envio.estado === 'REGISTRADA' ||
+            envio.estado === 'ENTREGADA' ||
+            envio.estado === 'INCIDENCIA'
+
+            ? '0 km/h'
+
+            : envio.velocidad == null
+
+                ? 'Pendiente'
+
+                : `${Number(envio.velocidad).toFixed(1)} km/h`;
+
+        $('map-title').textContent = envio.codigo;
 
         $('map-details').innerHTML = `
-            <div class="page-heading">
+            <div class="gps-detail-heading">
 
                 <div>
+                    <span class="eyebrow">
+                        Información de seguimiento
+                    </span>
+
                     <h2>${esc(envio.codigo)}</h2>
 
-                    <p>
+                    <p class="muted">
                         ${esc(envio.origen)}
                         →
                         ${esc(envio.destino)}
@@ -459,163 +580,207 @@ export default async function monitoreo() {
 
             </div>
 
-            <div class="grid-3">
+            <div class="gps-progress-card">
+
+                <div class="gps-progress-header">
+                    <strong>Progreso del recorrido</strong>
+
+                    <strong class="gps-percentage">
+                        ${progreso === null
+                            ? '—'
+                            : progreso.toFixed(1) + '%'}
+                    </strong>
+                </div>
+
+                <progress
+                    class="gps-progress"
+                    max="100"
+                    value="${progreso ?? 0}">
+                </progress>
+
+                <div class="gps-distance-grid">
+
+                    <div>
+                        <small>Distancia total</small>
+                        <strong>${esc(km(ruta.distancia))}</strong>
+                    </div>
+
+                    <div>
+                        <small>Recorrido simulado</small>
+                        <strong>${esc(km(ruta.distancia_recorrida))}</strong>
+                    </div>
+
+                    <div>
+                        <small>Distancia pendiente</small>
+                        <strong>${esc(km(ruta.distancia_restante))}</strong>
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="grid-3 gps-metrics">
 
                 <article class="card accent-green">
-
                     <small class="muted">
-                        Velocidad
+                        Velocidad simulada
                     </small>
 
-                    <h3>
-                        ${envio.velocidad != null
-                            ? `${esc(envio.velocidad)} km/h`
-                            : 'Sin datos'}
-                    </h3>
-
+                    <h3>${esc(velocidad)}</h3>
                 </article>
 
                 <article class="card accent-blue">
-
                     <small class="muted">
-                        Última actualización
+                        Última actualización GPS
                     </small>
 
                     <h3>
                         ${esc(fecha(envio.fecha_gps))}
                     </h3>
-
                 </article>
 
                 <article class="card accent-yellow">
-
                     <small class="muted">
                         Llegada estimada (demo)
                     </small>
 
                     <h3>
-                        ${esc(etaText(envio))}
+                        ${esc(llegada(envio, ruta))}
                     </h3>
-
                 </article>
 
             </div>
 
-            <div class="gps-info mt-20">
+            <div class="gps-info">
 
                 <div>
-                    <small class="muted">Conductor</small>
+                    <small>Conductor</small>
+
                     <strong>
                         ${esc(envio.conductor || 'Sin asignar')}
                     </strong>
                 </div>
 
                 <div>
-                    <small class="muted">Vehículo</small>
+                    <small>Vehículo</small>
+
                     <strong>
                         ${esc(envio.placa || 'Sin asignar')}
                     </strong>
                 </div>
 
                 <div>
-                    <small class="muted">Fuente</small>
-                    <strong>
-                        ${envio.fuente === 'SEGURSAT'
-                            ? 'SegurSat'
-                            : 'Simulación / manual'}
-                    </strong>
+                    <small>Fuente</small>
+
+                    <strong>Simulación académica</strong>
                 </div>
 
             </div>
 
-            <p id="ruta-info"
-               class="muted mt-20"></p>
+            <div class="notice notice-info mt-20">
+                ${esc(mensaje)}
+            </div>
 
-            <div class="actions">
+            ${envio.estado === 'REGISTRADA'
+                ? `
+                    <p class="muted mt-20">
+                        El vehículo comenzará a moverse
+                        cuando la encomienda sea despachada.
+                    </p>
+                `
+                : ''}
+
+            <div class="actions mt-20">
 
                 <a class="btn btn-outline"
                    href="/${esAdmin()
                        ? 'qr'
                        : 'rastrear'}?codigo=${enc(envio.codigo)}">
-                    Ver código QR
-                </a>
 
-                <button id="centrar-mapa"
-                        class="btn btn-green">
-                    Centrar mapa
-                </button>
+                    Ver código QR
+
+                </a>
 
             </div>
         `;
+    }
 
-        on('centrar-mapa', 'click', () => {
-            if (rutaPlanificada) {
-                mapa.fitBounds(
-                    rutaPlanificada.getBounds(),
-                    { padding: [35, 35] }
-                );
+    // ==================================
+    // CONSULTAR DETALLE
+    // ==================================
 
-            } else if (markers.has(envio.codigo)) {
-                mapa.flyTo(
-                    markers.get(envio.codigo).getLatLng(),
-                    12
-                );
-            }
-        });
+    async function detalle() {
+        const actual = ++version;
 
-        if (
-            centrar &&
-            !rutaPlanificada &&
-            markers.has(envio.codigo)
-        ) {
-            mapa.flyTo(
-                markers.get(envio.codigo).getLatLng(),
-                10
+        const envio = rows.find(e =>
+            e.codigo === seleccionado
+        );
+
+        if (!envio) {
+            limpiarMapa();
+
+            $('map-details').innerHTML = empty(
+                codigoNoDisponible
+                    ? 'La encomienda no está disponible para tu cuenta.'
+                    : 'Selecciona una encomienda.'
+            );
+
+            return;
+        }
+
+        let ruta;
+
+        try {
+            ruta = await api(
+                `/encomiendas/${enc(envio.codigo)}/ruta-demo`
+            );
+
+        } catch (error) {
+            ruta = {
+                puntos: [],
+                recorrido: [],
+                estado_ruta: 'ERROR'
+            };
+
+            console.error(
+                '[RUTA DEMO]',
+                error.message
             );
         }
 
-        await cargarPlanificada(
-            envio,
-            actual,
-            centrar
-        );
+        if (
+            cerrado ||
+            actual !== version ||
+            seleccionado !== envio.codigo
+        ) {
+            return;
+        }
 
-        if (cerrado || actual !== version) return;
-
-        $('ruta-info').textContent = rutaPlanificada
-
-            ? 'Ruta vial de referencia calculada mediante openrouteservice.'
-
-            : envio.estado === 'REGISTRADA'
-
-                ? 'El seguimiento comenzará cuando la encomienda sea despachada.'
-
-                : 'Ruta planificada pendiente o no disponible.';
-
-        await cargarHistorial(envio, actual);
+        pintarMapa(envio, ruta);
+        pintarDetalle(envio, ruta);
     }
 
-    // ==================================
-    // SELECCIONAR ENCOMIENDA
-    // ==================================
-
-    function seleccionar(codigo, centrar = true) {
-        codigoNoDisponible = false;
-
+    function seleccionar(codigo) {
         seleccionado = codigo;
 
-        limpiarRutas();
+        codigoNoDisponible = false;
+
+        centrarPendiente = true;
+
+        version++;
+
+        limpiarMapa();
 
         pintarLista();
 
-        detalle(centrar).catch(manejarError);
+        detalle().catch(manejarError);
     }
 
     // ==================================
-    // ACTUALIZIZACION AUTOMATICA
+    // ACTUALIZAR DATOS
     // ==================================
 
-    async function actualizar(centrar = false) {
+    async function actualizar() {
         if (cerrado) return;
 
         if (cargando) {
@@ -647,9 +812,8 @@ export default async function monitoreo() {
             }
 
             pintarLista();
-            pintarMarcadores();
 
-            await detalle(centrar);
+            await detalle();
 
         } catch (error) {
             if (!cerrado) manejarError(error);
@@ -659,10 +823,18 @@ export default async function monitoreo() {
 
             if (pendiente && !cerrado) {
                 pendiente = false;
-
                 actualizar();
             }
         }
+    }
+
+    function programarActualizacion() {
+        clearTimeout(refreshTimer);
+
+        refreshTimer = setTimeout(
+            actualizar,
+            350
+        );
     }
 
     // ==================================
@@ -671,29 +843,36 @@ export default async function monitoreo() {
 
     on('buscar-gps', 'input', pintarLista);
 
-    on('lista-gps', 'click', event => {
-        const btn = event.target.closest('[data-codigo]');
+    on('filtro-gps', 'change', pintarLista);
 
-        if (btn) {
-            seleccionar(btn.dataset.codigo);
+    on('centrar-mapa', 'click', centrarMapa);
+
+    on('lista-gps', 'click', event => {
+        const boton =
+            event.target.closest('[data-codigo]');
+
+        if (boton) {
+            seleccionar(boton.dataset.codigo);
         }
     });
 
-    // ==================================
-    // SOCKET.IO
-    // ==================================
+    await actualizar();
 
-    await actualizar(true);
+    // ==================================
+    // SOCKET.IO Y ANIMACION
+    // ==================================
 
     if (typeof window.io === 'function') {
+
         socket = window.io();
 
         socket.on('connect', () => {
             conexion('Conectado en vivo', true);
-            actualizar();
+            programarActualizacion();
         });
 
         socket.on('disconnect', () => {
+            animador.detener();
             conexion('Desconectado');
         });
 
@@ -701,28 +880,56 @@ export default async function monitoreo() {
             conexion('Reconectando...');
         });
 
-        socket.on('posicion:nueva', () => {
-            actualizar();
+        socket.on('posicion:nueva', data => {
+
+            // Animar exclusivamente el envio consultado.
+            if (
+                data.codigo === seleccionado &&
+                vehiculoMarker &&
+                Array.isArray(data.trayecto)
+            ) {
+                animador.mover(
+                    vehiculoMarker,
+                    data.trayecto,
+                    data.animacion_ms
+                );
+            }
+
+            programarActualizacion();
         });
 
-        socket.on('encomienda:actualizada', () => {
-            actualizar();
+        socket.on('encomienda:actualizada', data => {
+            if (data?.codigo === seleccionado) {
+                animador.detener();
+            }
+
+            programarActualizacion();
         });
 
     } else {
         conexion('Actualización periódica');
     }
 
-    // Respaldo de actualización.
+    const polling = setInterval(
+        actualizar,
+        5000
+    );
 
-    const polling = setInterval(() => {
-        if (!cerrado) actualizar();
-    }, 15000);
+    const observer = new ResizeObserver(() => {
+        if (!cerrado) mapa.invalidateSize();
+    });
+
+    observer.observe($('map'));
 
     window.addEventListener('pagehide', () => {
         cerrado = true;
 
         clearInterval(polling);
+        clearTimeout(refreshTimer);
+
+        observer.disconnect();
+
+        animador.detener();
 
         socket?.disconnect();
 

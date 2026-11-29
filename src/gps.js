@@ -4,29 +4,33 @@ const { calcularRuta } = require('./ors');
 
 const rutas = new Map();
 const simulaciones = new Map();
-const reintentos = new Map();
-const avisos = new Set();
+const errores = new Map();
 
-// ======================================
-// CONFIGURACION
-// ======================================
+let consultando = false;
+
+const rad = n => n * Math.PI / 180;
+
+const clave = e => JSON.stringify([
+    e.origen,
+    e.destino
+]);
 
 function numero(nombre, defecto, min, max) {
-    const valor = Number(process.env[nombre] || defecto);
+    const n = Number(process.env[nombre] || defecto);
 
-    return Number.isFinite(valor)
-        ? Math.min(max, Math.max(min, valor))
+    return Number.isFinite(n)
+        ? Math.min(max, Math.max(min, n))
         : defecto;
 }
 
 function config() {
     return {
         intervalo: numero(
-            'GPS_INTERVALO_MS', 5000, 3000, 300000
+            'GPS_INTERVALO_MS', 5000, 3000, 60000
         ),
 
         velocidad: numero(
-            'GPS_VELOCIDAD_KMH', 60, 1, 100
+            'GPS_VELOCIDAD_KMH', 65, 1, 100
         ),
 
         factor: numero(
@@ -35,15 +39,8 @@ function config() {
     };
 }
 
-const clave = e => JSON.stringify([
-    e.origen,
-    e.destino
-]);
-
-const rad = n => n * Math.PI / 180;
-
 // ======================================
-// DISTANCIA GEOGRAFICA
+// GEOMETRIA DE LA RUTA
 // ======================================
 
 function distancia(a, b) {
@@ -54,30 +51,27 @@ function distancia(a, b) {
         Math.sin(rad(b.lng - a.lng) / 2) ** 2;
 
     return 12742000 * Math.asin(
-        Math.sqrt(
-            Math.min(1, Math.max(0, h))
-        )
+        Math.sqrt(Math.min(1, Math.max(0, h)))
     );
 }
 
-// ======================================
-// PREPARAR RUTA DE OPENROUTESERVICE
-// ======================================
-
 function prepararRuta(data) {
-    const puntos = data.puntos;
+    const puntos = [];
 
-    if (
-        !Array.isArray(puntos) ||
-        puntos.length < 2 ||
-        !puntos.every(p =>
-            Number.isFinite(p.lat) &&
-            Number.isFinite(p.lng)
-        )
-    ) {
-        throw new Error(
-            'Ruta sin coordenadas válidas.'
-        );
+    for (const p of data.puntos || []) {
+        if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) {
+            continue;
+        }
+
+        const anterior = puntos.at(-1);
+
+        if (!anterior || distancia(anterior, p) > 0.01) {
+            puntos.push(p);
+        }
+    }
+
+    if (puntos.length < 2) {
+        throw new Error('Ruta sin coordenadas suficientes.');
     }
 
     const acumuladas = [0];
@@ -85,20 +79,14 @@ function prepararRuta(data) {
     for (let i = 1; i < puntos.length; i++) {
         acumuladas.push(
             acumuladas[i - 1] +
-            distancia(
-                puntos[i - 1],
-                puntos[i]
-            )
+            distancia(puntos[i - 1], puntos[i])
         );
     }
 
-    const total =
-        acumuladas[acumuladas.length - 1];
+    const total = acumuladas.at(-1);
 
     if (!(total > 0)) {
-        throw new Error(
-            'Ruta sin distancia válida.'
-        );
+        throw new Error('Recorrido sin distancia válida.');
     }
 
     return {
@@ -109,43 +97,36 @@ function prepararRuta(data) {
     };
 }
 
-// ======================================
-// INTERPOLAR POSICION SOBRE LA RUTA
-// ======================================
-
 function puntoEnRuta(ruta, avance) {
-    const d = Math.max(
-        0,
-        Math.min(avance, ruta.total)
-    );
+    const d = Math.max(0, Math.min(avance, ruta.total));
 
-    if (d === 0) {
-        return ruta.puntos[0];
-    }
+    if (d === 0) return ruta.puntos[0];
 
     if (d === ruta.total) {
         return ruta.puntos.at(-1);
     }
 
-    let i = 1;
+    let izq = 1;
+    let der = ruta.acumuladas.length - 1;
 
-    while (
-        i < ruta.acumuladas.length - 1 &&
-        ruta.acumuladas[i] < d
-    ) {
-        i++;
+    while (izq < der) {
+        const medio = Math.floor((izq + der) / 2);
+
+        if (ruta.acumuladas[medio] < d) {
+            izq = medio + 1;
+        } else {
+            der = medio;
+        }
     }
+
+    const i = izq;
 
     const a = ruta.puntos[i - 1];
     const b = ruta.puntos[i];
 
-    const tramo =
-        ruta.acumuladas[i] -
-        ruta.acumuladas[i - 1];
-
-    const t = tramo > 0
-        ? (d - ruta.acumuladas[i - 1]) / tramo
-        : 0;
+    const t =
+        (d - ruta.acumuladas[i - 1]) /
+        (ruta.acumuladas[i] - ruta.acumuladas[i - 1]);
 
     return {
         lat: a.lat + (b.lat - a.lat) * t,
@@ -153,8 +134,24 @@ function puntoEnRuta(ruta, avance) {
     };
 }
 
+function tramoRuta(ruta, desde, hasta) {
+    const puntos = [puntoEnRuta(ruta, desde)];
+
+    for (let i = 1; i < ruta.puntos.length; i++) {
+        const d = ruta.acumuladas[i];
+
+        if (d > desde && d < hasta) {
+            puntos.push(ruta.puntos[i]);
+        }
+    }
+
+    puntos.push(puntoEnRuta(ruta, hasta));
+
+    return puntos;
+}
+
 // ======================================
-// RECUPERAR POSICION ANTERIOR
+// RECUPERAR POSICION AL REINICIAR
 // ======================================
 
 function avanceInicial(envio, ruta) {
@@ -167,10 +164,7 @@ function avanceInicial(envio, ruta) {
         lng: Number(envio.lng)
     };
 
-    if (
-        !Number.isFinite(p.lat) ||
-        !Number.isFinite(p.lng)
-    ) {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) {
         return null;
     }
 
@@ -192,15 +186,10 @@ function avanceInicial(envio, ruta) {
         const den = dx * dx + dy * dy;
 
         const t = den
-
             ? Math.max(
                 0,
-                Math.min(
-                    1,
-                    (px * dx + py * dy) / den
-                )
+                Math.min(1, (px * dx + py * dy) / den)
             )
-
             : 0;
 
         const q = {
@@ -222,47 +211,154 @@ function avanceInicial(envio, ruta) {
         }
     }
 
-    return mejor <= 5000
-        ? avance
-        : null;
+    return mejor <= 5000 ? avance : null;
 }
 
 // ======================================
-// OBTENER RUTA PLANIFICADA
+// OBTENER Y ALMACENAR RUTAS EN CACHE
+// ======================================
+
+function rutaDisponible(envio) {
+    const s = simulaciones.get(envio.id);
+
+    if (s?.key === clave(envio)) {
+        return s.ruta;
+    }
+
+    return rutas.get(clave(envio));
+}
+
+function solicitarRuta(envio) {
+    const key = clave(envio);
+
+    if (
+        rutaDisponible(envio) ||
+        consultando ||
+        Date.now() < (errores.get(key) || 0)
+    ) {
+        return;
+    }
+
+    consultando = true;
+
+    calcularRuta(envio.origen, envio.destino)
+        .then(prepararRuta)
+
+        .then(ruta => {
+            if (rutas.size >= 100) {
+                rutas.delete(rutas.keys().next().value);
+            }
+
+            rutas.set(key, ruta);
+            errores.delete(key);
+
+            console.log(
+                `[GPS] Ruta preparada: ${envio.codigo}`
+            );
+        })
+
+        .catch(error => {
+            if (errores.size >= 300) {
+                errores.delete(errores.keys().next().value);
+            }
+
+            errores.set(key, Date.now() + 300000);
+
+            console.error(
+                `[GPS/ORS] ${envio.codigo}: ${error.message}`
+            );
+        })
+
+        .finally(() => {
+            consultando = false;
+        });
+}
+
+function segundosRestantes(ruta, avance) {
+    const c = config();
+
+    return Math.ceil(
+        Math.max(0, ruta.total - avance) /
+        (c.velocidad * 1000 / 3600 * c.factor)
+    );
+}
+
+// ======================================
+// INFORMACION PARA EL MONITOREO
 // ======================================
 
 function obtenerRutaDemo(envio) {
-    const s = simulaciones.get(envio.codigo);
+    const ruta = rutaDisponible(envio);
 
-    const ruta = s?.key === clave(envio)
-        ? s.ruta
-        : rutas.get(clave(envio));
-
-    // Una ruta pendiente no es un error.
     if (!ruta) {
+        solicitarRuta(envio);
+
         return {
             puntos: [],
+            recorrido: [],
             distancia: null,
-            duracion: null
+            duracion: null,
+            progreso: null,
+
+            estado_ruta:
+                Date.now() < (
+                    errores.get(clave(envio)) || 0
+                )
+                    ? 'NO_DISPONIBLE'
+                    : 'CALCULANDO'
         };
     }
+
+    const s = simulaciones.get(envio.id);
+
+    let avance = 0;
+
+    if (envio.estado !== 'REGISTRADA') {
+        avance = s?.key === clave(envio)
+            ? s.avance
+            : avanceInicial(envio, ruta);
+    }
+
+    const valido = avance !== null;
+
+    const metros = valido ? avance : 0;
 
     return {
         origen: ruta.origen,
         destino: ruta.destino,
+
         puntos: ruta.puntos,
 
-        distancia:
-            ruta.distancia ?? ruta.total,
+        recorrido: valido && metros > 0
+            ? tramoRuta(ruta, 0, metros)
+            : [],
 
-        duracion:
-            ruta.duracion ?? null
+        distancia: ruta.total,
+        duracion: ruta.duracion,
+
+        distancia_recorrida: valido
+            ? metros
+            : null,
+
+        distancia_restante: valido
+            ? Math.max(0, ruta.total - metros)
+            : null,
+
+        progreso: valido
+            ? Math.min(100, metros / ruta.total * 100)
+            : null,
+
+        eta_demo_segundos: valido &&
+            ['REGISTRADA', 'EN_RUTA'].includes(envio.estado)
+
+            ? segundosRestantes(ruta, metros)
+            : null,
+
+        estado_ruta: valido
+            ? 'DISPONIBLE'
+            : 'POSICION_INCOMPATIBLE'
     };
 }
-
-// ======================================
-// CALCULAR ETA EN SEGUNDOS
-// ======================================
 
 function calcularETA(envio) {
     if (
@@ -273,49 +369,27 @@ function calcularETA(envio) {
         return null;
     }
 
-    const s = simulaciones.get(envio.codigo);
+    const s = simulaciones.get(envio.id);
 
-    if (
-        !s ||
-        s.key !== clave(envio) ||
-        s.id !== envio.id
-    ) {
+    if (!s || s.key !== clave(envio)) {
         return null;
     }
 
-    const c = config();
-
-    const pendientes = Math.max(
-        0,
-        s.ruta.total - s.avance
-    );
-
-    const velocidad =
-        c.velocidad * 1000 / 3600;
-
-    return Math.ceil(
-        pendientes /
-        (velocidad * c.factor)
+    return segundosRestantes(
+        s.ruta,
+        s.avance
     );
 }
 
 // ======================================
-// GUARDAR POSICION EN POSTGRESQL
+// GUARDAR POSICION GPS
 // ======================================
 
-async function guardarPosicion(
-    envio,
-    punto,
-    velocidad
-) {
+async function guardarPosicion(envio, punto, velocidad) {
     const { rows } = await db.query(`
         WITH objetivo AS (
 
-            SELECT
-                id,
-                codigo,
-                cliente_id
-
+            SELECT id, codigo, cliente_id
             FROM encomiendas
 
             WHERE id = $1
@@ -353,11 +427,20 @@ async function guardarPosicion(
                 'MANUAL',
                 NOW()
 
-            FROM objetivo
+            FROM objetivo o
 
-            RETURNING
-                encomienda_id,
-                fecha_gps
+            WHERE COALESCE(
+                (
+                    SELECT p.fuente
+                    FROM posiciones p
+                    WHERE p.encomienda_id = o.id
+                    ORDER BY p.fecha_gps DESC, p.id DESC
+                    LIMIT 1
+                ),
+                'MANUAL'
+            ) <> 'SEGURSAT'
+
+            RETURNING encomienda_id, fecha_gps
         )
 
         SELECT
@@ -366,7 +449,6 @@ async function guardarPosicion(
             i.fecha_gps
 
         FROM objetivo o
-
         JOIN insertado i
             ON i.encomienda_id = o.id
 
@@ -383,82 +465,54 @@ async function guardarPosicion(
 }
 
 // ======================================
-// MOVER VEHICULO SIMULADO
+// SIMULAR DESPLAZAMIENTO
 // ======================================
 
 async function mover(envio, ruta, io, c) {
-    let s = simulaciones.get(envio.codigo);
+    let s = simulaciones.get(envio.id);
 
-    const key = clave(envio);
+    if (!s || s.key !== clave(envio)) {
+        const avance = avanceInicial(envio, ruta);
 
-    if (
-        !s ||
-        s.id !== envio.id ||
-        s.key !== key
-    ) {
-        const avance = avanceInicial(
-            envio,
-            ruta
-        );
-
-        if (avance === null) {
-            if (!avisos.has(envio.codigo)) {
-                console.warn(
-                    `[GPS] ${envio.codigo}: ` +
-                    'posición anterior alejada de la ruta. ' +
-                    'Usa un envío nuevo para probar.'
-                );
-
-                avisos.add(envio.codigo);
-            }
-
-            return;
-        }
+        if (avance === null) return;
 
         s = {
-            id: envio.id,
-            key,
+            key: clave(envio),
             ruta,
             avance,
             primera: true,
-            terminado: false
+            terminado: false,
+            ultima: Date.now()
         };
 
-        simulaciones.set(
-            envio.codigo,
-            s
-        );
+        simulaciones.set(envio.id, s);
     }
 
-    if (s.terminado) {
-        return;
-    }
+    if (s.terminado) return;
+
+    const ahora = Date.now();
+
+    const transcurrido = Math.min(
+        c.intervalo * 2,
+        Math.max(0, ahora - s.ultima)
+    );
 
     const paso =
         c.velocidad * 1000 / 3600 *
-        c.intervalo / 1000 *
+        transcurrido / 1000 *
         c.factor;
 
-    const avance = s.primera
+    const anterior = s.avance;
 
-        ? s.avance
+    const siguiente = s.primera
+        ? anterior
+        : Math.min(s.ruta.total, anterior + paso);
 
-        : Math.min(
-            s.ruta.total,
-            s.avance + paso
-        );
+    const punto = puntoEnRuta(s.ruta, siguiente);
 
-    const punto = puntoEnRuta(
-        s.ruta,
-        avance
-    );
+    const terminado = siguiente >= s.ruta.total;
 
-    const terminado =
-        avance >= s.ruta.total;
-
-    const velocidad = terminado
-        ? 0
-        : c.velocidad;
+    const velocidad = terminado ? 0 : c.velocidad;
 
     const fila = await guardarPosicion(
         envio,
@@ -466,34 +520,49 @@ async function mover(envio, ruta, io, c) {
         velocidad
     );
 
-    if (!fila) {
-        return;
-    }
+    if (!fila) return;
 
-    s.avance = avance;
+    s.avance = siguiente;
     s.primera = false;
     s.terminado = terminado;
-
-    // Notificar solamente al administrador
-    // y al propietario de la encomienda.
+    s.ultima = ahora;
 
     io.to('admin')
         .to(`cliente:${fila.cliente_id}`)
         .emit('posicion:nueva', {
-            codigo: fila.codigo,
+            codigo: envio.codigo,
 
             ...punto,
 
             velocidad,
-            rumbo: null,
             fuente: 'MANUAL',
             fecha_gps: fila.fecha_gps,
-            simulado: true
+
+            simulado: true,
+
+            progreso:
+                siguiente / s.ruta.total * 100,
+
+            eta_demo_segundos:
+                segundosRestantes(s.ruta, siguiente),
+
+            // Geometria exacta del tramo simulado.
+            trayecto:
+                tramoRuta(s.ruta, anterior, siguiente),
+
+            animacion_ms:
+                Math.max(500, c.intervalo - 500)
         });
+
+    if (terminado) {
+        console.log(
+            `[GPS] ${envio.codigo}: fin del recorrido simulado.`
+        );
+    }
 }
 
 // ======================================
-// INICIAR SIMULADOR GPS DINAMICO
+// EJECUTAR SIMULADOR
 // ======================================
 
 function iniciarGPS(io) {
@@ -501,10 +570,7 @@ function iniciarGPS(io) {
         process.env.GPS_SIMULADO !== 'true' ||
         process.env.NODE_ENV !== 'development'
     ) {
-        console.log(
-            '[GPS] Simulación desactivada.'
-        );
-
+        console.log('[GPS] Simulador desactivado.');
         return () => {};
     }
 
@@ -512,9 +578,10 @@ function iniciarGPS(io) {
 
     let detenido = false;
     let timer;
-    let consultando = false;
 
     async function ciclo() {
+        if (detenido) return;
+
         try {
             const { rows } = await db.query(`
                 SELECT
@@ -524,6 +591,7 @@ function iniciarGPS(io) {
                     e.destino,
                     e.estado,
                     e.cliente_id,
+                    e.vehiculo_id,
 
                     v.lat,
                     v.lng,
@@ -534,122 +602,66 @@ function iniciarGPS(io) {
                 JOIN v_ultima_posicion v
                     ON v.encomienda_id = e.id
 
-                WHERE e.estado = 'EN_RUTA'
-                  AND e.vehiculo_id IS NOT NULL
+                WHERE e.estado IN (
+                    'REGISTRADA',
+                    'EN_RUTA'
+                )
 
-                ORDER BY e.id
+                ORDER BY
+                    CASE WHEN e.estado = 'EN_RUTA'
+                        THEN 0 ELSE 1 END,
+                    e.id
             `);
 
             const activos = new Set(
-                rows.map(e => e.codigo)
+                rows.filter(e =>
+                    e.estado === 'EN_RUTA' &&
+                    e.vehiculo_id &&
+                    e.fuente !== 'SEGURSAT'
+                ).map(e => e.id)
             );
 
-            for (const code of simulaciones.keys()) {
-                if (!activos.has(code)) {
-                    simulaciones.delete(code);
+            for (const id of simulaciones.keys()) {
+                if (!activos.has(id)) {
+                    simulaciones.delete(id);
                 }
             }
 
             for (const envio of rows) {
-                if (detenido) {
-                    break;
-                }
+                if (detenido) break;
 
-                // No mezclar GPS real con simulado.
                 if (envio.fuente === 'SEGURSAT') {
                     continue;
                 }
 
-                const key = clave(envio);
-
-                const s = simulaciones.get(
-                    envio.codigo
-                );
-
-                const ruta = s?.key === key
-                    ? s.ruta
-                    : rutas.get(key);
-
-                // Calcular rutas nuevas sin bloquear
-                // las encomiendas que ya tienen recorrido.
+                const ruta = rutaDisponible(envio);
 
                 if (!ruta) {
-                    if (
-                        !consultando &&
-                        Date.now() >= (
-                            reintentos.get(key) || 0
-                        )
-                    ) {
-                        consultando = true;
+                    solicitarRuta(envio);
+                    continue;
+                }
 
-                        calcularRuta(
-                            envio.origen,
-                            envio.destino
-                        )
-
-                            .then(prepararRuta)
-
-                            .then(r => {
-                                if (detenido) return;
-
-                                if (rutas.size >= 100) {
-                                    rutas.delete(
-                                        rutas.keys()
-                                            .next().value
-                                    );
-                                }
-
-                                rutas.set(key, r);
-
-                                reintentos.delete(key);
-
-                                console.log(
-                                    `[GPS] Ruta calculada: ${envio.codigo}`
-                                );
-                            })
-
-                            .catch(error => {
-                                // Esperar cinco minutos antes
-                                // de repetir una consulta fallida.
-
-                                reintentos.set(
-                                    key,
-                                    Date.now() + 300000
-                                );
-
-                                console.error(
-                                    `[GPS/ORS] ${envio.codigo}: ${error.message}`
-                                );
-                            })
-
-                            .finally(() => {
-                                consultando = false;
-                            });
-                    }
-
+                // REGISTRADA: solamente preparar recorrido.
+                if (
+                    envio.estado !== 'EN_RUTA' ||
+                    !envio.vehiculo_id
+                ) {
                     continue;
                 }
 
                 try {
-                    await mover(
-                        envio,
-                        ruta,
-                        io,
-                        c
-                    );
+                    await mover(envio, ruta, io, c);
 
                 } catch (error) {
                     console.error(
-                        `[GPS] ${envio.codigo}: ${error.message}`
+                        `[GPS] ${envio.codigo}:`,
+                        error.message
                     );
                 }
             }
 
         } catch (error) {
-            console.error(
-                '[GPS]',
-                error.message
-            );
+            console.error('[GPS]', error.message);
 
         } finally {
             if (!detenido) {
@@ -662,8 +674,7 @@ function iniciarGPS(io) {
     }
 
     console.log(
-        `[GPS] Simulador dinámico activo ` +
-        `(${c.intervalo} ms, ${c.factor}x).`
+        `[GPS] Simulador activo: ${c.intervalo} ms, ${c.factor}x`
     );
 
     ciclo();
@@ -673,10 +684,6 @@ function iniciarGPS(io) {
         clearTimeout(timer);
     };
 }
-
-// ======================================
-// EXPORTACIONES
-// ======================================
 
 module.exports = {
     iniciarGPS,

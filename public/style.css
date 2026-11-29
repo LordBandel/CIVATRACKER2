@@ -2339,5 +2339,562 @@ dialog:has(.auth-modal) .dialog-header h2 {
 }
 
 
+/* ==========================================
+   CIVA TRACKER - GPS Y DIRECCIONES
+========================================== */
+
+/* AUTOCOMPLETADO */
+
+.geo-control {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.geo-control label {
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.geo-control select {
+    background: #f5f0fa;
+    color: #5b2c83;
+    border: 1px solid #e2d8ed;
+    border-radius: 10px;
+    min-height: 44px;
+}
+
+.geo-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    margin-top: 6px;
+    padding: 6px;
+
+    max-height: 230px;
+    overflow-y: auto;
+
+    background: #ffffff;
+
+    border: 1px solid #ddd4e9;
+    border-radius: 12px;
+
+    box-shadow: 0 8px 24px #41206012;
+}
+
+.geo-results[hidden] {
+    display: none !important;
+}
+
+.geo-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+
+    gap: 5px;
+    width: 100%;
+    padding: 12px;
+
+    text-align: left;
+
+    background: white;
+    color: #26313b;
+
+    border: 1px solid transparent;
+    border-radius: 8px;
+
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.geo-option:hover,
+.geo-option:focus-visible {
+    background: #f3edf8;
+    border-color: #d9c6e9;
+}
+
+.geo-option strong {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.geo-option small {
+    color: #64748b;
+    font-size: 11px;
+}
+
+.geo-status {
+    display: block;
+    margin-top: 8px;
+
+    font-size: 11px;
+    line-height: 1.6;
+    color: #64748b;
+}
+
+.geo-success {
+    color: #0f6b5c;
+}
+
+.geo-warning {
+    color: #a76b00;
+}
+
+/* ==========================================
+   DISTRIBUCION DEL MONITOREO
+========================================== */
+
+.gps-pro-layout {
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr);
+
+    gap: 20px;
+    align-items: start;
+}
+
+.gps-sidebar {
+    min-width: 0;
+}
+
+.gps-sidebar h3 {
+    color: #412060;
+    margin-bottom: 10px;
+}
+
+#buscar-gps,
+#filtro-gps {
+    width: 100%;
+    margin-top: 12px;
+}
+
+#lista-gps {
+    max-height: 660px;
+    overflow-y: auto;
+    padding-right: 5px;
+}
+
+#lista-gps .shipment-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+
+    width: 100%;
+    padding: 16px;
+
+    margin-bottom: 10px;
+    gap: 9px;
+
+    text-align: left;
+
+    background: #ffffff;
+    border: 1px solid #dbe2e8;
+    border-radius: 12px;
+
+    transition: all 0.2s ease;
+}
+
+#lista-gps .shipment-item:hover {
+    background: #faf7fc;
+    border-color: #c3acd7;
+}
+
+#lista-gps .shipment-item.active {
+    background: #f2ebf8;
+
+    border-color: #5b2c83;
+    border-left: 4px solid #5b2c83;
+}
+
+#lista-gps .shipment-item strong {
+    font-size: 14px;
+    color: #5b2c83;
+}
+
+#lista-gps .shipment-item small {
+    line-height: 1.7;
+    font-size: 11px;
+
+    color: #64748b;
+}
+
+/* ==========================================
+   MAPA
+========================================== */
+
+.gps-main-card {
+    min-width: 0;
+    padding: 16px;
+}
+
+.gps-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.gps-toolbar h3 {
+    margin: 6px 0 0;
+    color: #412060;
+    font-size: 20px;
+}
+
+.map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+
+    gap: 12px 24px;
+    padding: 12px 0;
+
+    font-size: 12px;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.map-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.map-legend i {
+    display: inline-block;
+
+    width: 28px;
+    height: 4px;
+
+    border-radius: 4px;
+}
+
+.legend-planned {
+    background: repeating-linear-gradient(
+        90deg,
+        #8d76b5 0,
+        #8d76b5 6px,
+        transparent 6px,
+        transparent 10px
+    );
+}
+
+.legend-traveled {
+    background: #0f6b5c;
+}
+
+#map {
+    width: 100%;
+    height: 550px;
+
+    min-height: 350px;
+
+    background: #e8edec;
+    border: 1px solid #e1e6ec;
+    border-radius: 14px;
+
+    overflow: hidden;
+    z-index: 1;
+}
+
+/* ==========================================
+   ICONO ANIMADO DEL VEHICULO
+========================================== */
+
+.gps-vehicle-icon {
+    background: transparent !important;
+    border: none !important;
+}
+
+.gps-vehicle {
+    position: relative;
+
+    display: grid;
+    place-items: center;
+
+    width: 44px;
+    height: 44px;
+
+    background: #0f6b5c;
+    color: #ffffff;
+
+    border: 3px solid #ffffff;
+    border-radius: 13px;
+
+    box-shadow: 0 4px 18px #0f6b5c55;
+}
+
+.gps-vehicle::after {
+    content: "";
+
+    position: absolute;
+    inset: -7px;
+
+    border: 2px solid #0f6b5c;
+    border-radius: 17px;
+
+    pointer-events: none;
+
+    animation: gps-pulse 2s infinite;
+}
+
+@keyframes gps-pulse {
+    0% {
+        opacity: 0.6;
+        transform: scale(0.9);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(1.5);
+    }
+}
+
+/* ==========================================
+   DETALLE DEL RECORRIDO
+========================================== */
+
+.gps-detail-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+
+    gap: 15px;
+    margin: 22px 0;
+}
+
+.gps-detail-heading h2 {
+    font-size: 23px;
+    color: #412060;
+    margin: 6px 0;
+}
+
+.gps-detail-heading p {
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.gps-progress-card {
+    padding: 20px;
+
+    margin-bottom: 20px;
+
+    border: 1px solid #dce7e2;
+    border-radius: 14px;
+
+    background: linear-gradient(
+        135deg,
+        #f5faf8,
+        #ffffff
+    );
+}
+
+.gps-progress-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 12px;
+    margin-bottom: 14px;
+
+    color: #314039;
+    font-size: 13px;
+}
+
+.gps-percentage {
+    color: #0f6b5c;
+    font-size: 23px;
+}
+
+.gps-progress {
+    display: block;
+
+    width: 100%;
+    height: 12px;
+
+    appearance: none;
+
+    border: none;
+    border-radius: 20px;
+
+    overflow: hidden;
+    background: #e2ebe7;
+    color: #0f6b5c;
+}
+
+.gps-progress::-webkit-progress-bar {
+    background: #e2ebe7;
+    border-radius: 20px;
+}
+
+.gps-progress::-webkit-progress-value {
+    background: linear-gradient(
+        90deg,
+        #0f6b5c,
+        #20a78d
+    );
+
+    border-radius: 20px;
+}
+
+.gps-progress::-moz-progress-bar {
+    background: #0f6b5c;
+    border-radius: 20px;
+}
+
+.gps-distance-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    gap: 16px;
+    margin-top: 20px;
+}
+
+.gps-distance-grid small,
+.gps-info small {
+    display: block;
+    margin-bottom: 7px;
+
+    font-size: 11px;
+    color: #64748b;
+}
+
+.gps-distance-grid strong {
+    display: block;
+    font-size: 18px;
+    color: #412060;
+}
+
+.gps-distance-grid > div:nth-child(2) strong {
+    color: #0f6b5c;
+}
+
+.gps-distance-grid > div:nth-child(3) strong {
+    color: #286bb0;
+}
+
+/* ==========================================
+   INDICADORES GPS
+========================================== */
+
+.gps-metrics {
+    margin-bottom: 18px;
+}
+
+.gps-metrics .card {
+    min-width: 0;
+    padding: 17px;
+}
+
+.gps-metrics h3 {
+    margin: 10px 0 0;
+
+    font-size: 16px;
+    line-height: 1.5;
+
+    overflow-wrap: anywhere;
+}
+
+.gps-info {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    gap: 20px;
+    padding: 18px;
+
+    background: #f8fafc;
+
+    border: 1px solid #dbe2e8;
+    border-radius: 12px;
+}
+
+.gps-info strong {
+    display: block;
+
+    color: #26313b;
+
+    font-size: 13px;
+    line-height: 1.6;
+
+    overflow-wrap: anywhere;
+}
+
+/* ==========================================
+   RESPONSIVE
+========================================== */
+
+@media (max-width: 1100px) {
+    .gps-pro-layout {
+        grid-template-columns: 240px minmax(0, 1fr);
+    }
+
+    .gps-info {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 850px) {
+    .gps-pro-layout {
+        grid-template-columns: 1fr;
+    }
+
+    #lista-gps {
+        max-height: 300px;
+    }
+
+    #map {
+        height: 450px;
+    }
+}
+
+@media (max-width: 600px) {
+    .gps-main-card {
+        padding: 12px;
+    }
+
+    #map {
+        height: 380px;
+    }
+
+    .gps-distance-grid {
+        grid-template-columns: 1fr;
+        gap: 15px;
+    }
+
+    .gps-metrics {
+        grid-template-columns: 1fr;
+    }
+
+    .gps-progress-card {
+        padding: 16px;
+    }
+
+    .gps-toolbar h3 {
+        font-size: 18px;
+    }
+
+    .map-legend {
+        gap: 10px;
+        font-size: 10px;
+    }
+
+    .gps-percentage {
+        font-size: 20px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gps-vehicle::after {
+        animation: none;
+    }
+}
+
+
+
 }
 
