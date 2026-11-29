@@ -1,0 +1,50 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>CIVA Tracker | Gestión logística</title>
+
+    <link rel="icon" href="/img/logo.png">
+
+    <!-- Estilos -->
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+    <link rel="stylesheet" href="/style.css">
+
+    <!-- Librerias -->
+    <script src="/vendor/leaflet/leaflet.js" defer></script>
+    <script src="/socket.io/socket.io.js" defer></script>
+    <script src="/vendor/jsqr.js" defer></script>
+
+    <!-- Aplicacion modular -->
+    <script type="module" src="/app.js"></script>
+</head>
+
+<body>
+
+    <div id="app">
+        <main class="container section">
+            <div class="card">
+                Cargando CIVA Tracker...
+            </div>
+        </main>
+    </div>
+
+    <dialog id="modal"></dialog>
+
+    <div id="toast"
+         class="toast"
+         role="status"
+         aria-live="polite"
+         hidden>
+    </div>
+
+    <noscript>
+        Debes habilitar JavaScript para utilizar el sistema.
+    </noscript>
+
+</body>
+</html>
