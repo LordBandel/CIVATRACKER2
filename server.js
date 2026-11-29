@@ -18,6 +18,7 @@ const { usuarioActual } = require('./src/routes');
 const { iniciarGPS } = require('./src/gps');
 
 const app = express();
+app.set('trust proxy', 'loopback');
 
 const PUBLIC = path.join(__dirname, 'public');
 const VIEWS = path.join(__dirname, 'views');
@@ -176,13 +177,14 @@ const sessionMiddleware = session({
     cookie: {
         httpOnly: true,
         sameSite: 'lax',
-        secure: useSSL,
+        secure: 'auto',
         maxAge: 8 * 60 * 60 * 1000,
         path: '/'
     }
 });
 
 app.use(sessionMiddleware);
+
 
 // ======================================
 // 4. SERVIDOR HTTP / HTTPS
