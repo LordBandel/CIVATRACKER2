@@ -528,7 +528,6 @@ async function mover(envio, ruta, io, c) {
     s.ultima = ahora;
 
     io.to('admin')
-        .to(`cliente:${fila.cliente_id}`)
         .emit('posicion:nueva', {
             codigo: envio.codigo,
 
