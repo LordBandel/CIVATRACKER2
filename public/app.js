@@ -9,30 +9,53 @@ import {
 } from './js/core/utils.js';
 
 const rutas = {
+
     '/': () => import('./js/pages/landing.js'),
 
-    '/servicios': () => import('./js/pages/informacion.js'),
-    '/servicios-corporativos': () => import('./js/pages/informacion.js'),
-    '/contacto': () => import('./js/pages/informacion.js'),
+    '/servicios': () =>
+        import('./js/pages/informacion.js'),
 
-    '/login': () => import('./js/pages/login.js'),
-    '/registro': () => import('./js/pages/registro.js'),
+    '/servicios-corporativos': () =>
+        import('./js/pages/informacion.js'),
 
-    '/dashboard': () => import('./js/pages/dashboard.js'),
+    '/contacto': () =>
+        import('./js/pages/informacion.js'),
 
-    '/clientes': () => import('./js/pages/catalogos.js'),
-    '/conductores': () => import('./js/pages/catalogos.js'),
-    '/vehiculos': () => import('./js/pages/catalogos.js'),
+    '/login': () =>
+        import('./js/pages/login.js'),
 
-    '/encomiendas': () => import('./js/pages/encomiendas.js'),
-    '/mis-encomiendas': () => import('./js/pages/encomiendas.js'),
+    '/registro': () =>
+        import('./js/pages/registro.js'),
 
-    '/monitoreo': () => import('./js/pages/monitoreo.js'),
-    '/en-vivo': () => import('./js/pages/monitoreo.js'),
+    '/dashboard': () =>
+        import('./js/pages/dashboard.js'),
 
-    '/qr': () => import('./js/pages/rastreo.js'),
+    '/clientes': () =>
+        import('./js/pages/catalogos.js'),
 
-    '/rastrear': () => import('./js/pages/rastreo-publico.js')
+    '/conductores': () =>
+        import('./js/pages/catalogos.js'),
+
+    '/vehiculos': () =>
+        import('./js/pages/catalogos.js'),
+
+    '/encomiendas': () =>
+        import('./js/pages/encomiendas.js'),
+
+    '/mis-encomiendas': () =>
+        import('./js/pages/mis-encomiendas.js'),
+
+    '/en-vivo': () =>
+        import('./js/pages/mis-encomiendas.js'),
+
+    '/monitoreo': () =>
+        import('./js/pages/monitoreo.js'),
+
+    '/qr': () =>
+        import('./js/pages/rastreo.js'),
+
+    '/rastrear': () =>
+        import('./js/pages/rastreo-publico.js')
 };
 
 const rutasAdmin = [
