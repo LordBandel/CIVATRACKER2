@@ -1,23 +1,13 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const { randomInt } = require('node:crypto');
 
 const db = require('./db');
-
-const {
-    sugerirDirecciones
-} = require('./ors');
-
-const {
-    calcularETA,
-    obtenerRutaDemo
-} = require('./gps');
-
-const {
-    generarQR,
-    interpretarQR
-} = require('./qr');
-
+const { sugerirDirecciones } = require('./ors');
+const { calcularETA, obtenerRutaDemo } = require('./gps');
+const { generarQR, interpretarQR } = require('./qr');
+const { generarBoleta } = require('./boleta');
 const registroRouter = require('./registro');
 
 // ======================================
@@ -75,6 +65,33 @@ function codigo(value) {
     return c;
 }
 
+// ======================================
+// GENERAR CODIGO AUTOMATICO
+// ======================================
+
+function generarCodigoEncomienda() {
+    const caracteres =
+        'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+    let resultado;
+
+    do {
+        resultado = '';
+
+        for (let i = 0; i < 6; i++) {
+            resultado += caracteres[
+                randomInt(caracteres.length)
+            ];
+        }
+
+    } while (
+        !/[A-Z]/.test(resultado) ||
+        !/[0-9]/.test(resultado)
+    );
+
+    return resultado;
+}
+
 function dni(value) {
     const d = texto(value, 8);
 
@@ -122,8 +139,7 @@ function booleano(value, defecto = true) {
 // ======================================
 
 async function usuarioActual(id) {
-    const { rows } = await db.query(
-        `
+    const { rows } = await db.query(`
         SELECT
             u.id,
             u.nombres AS nombre,
@@ -132,9 +148,7 @@ async function usuarioActual(id) {
         JOIN roles r ON r.id = u.rol_id
         WHERE u.id = $1
           AND u.activo = true
-        `,
-        [id]
-    );
+    `, [id]);
 
     return rows[0] || null;
 }
@@ -145,7 +159,6 @@ async function usuarioActual(id) {
 
 module.exports = function buildRouter(io) {
     const router = express.Router();
-
     const intentos = new Map();
 
     router.use((req, res, next) => {
@@ -261,8 +274,7 @@ module.exports = function buildRouter(io) {
             fail(400, 'Credenciales inválidas.');
         }
 
-        const { rows } = await db.query(
-            `
+        const { rows } = await db.query(`
             SELECT
                 u.id,
                 u.nombres AS nombre,
@@ -272,9 +284,7 @@ module.exports = function buildRouter(io) {
             JOIN roles r ON r.id = u.rol_id
             WHERE lower(u.email) = $1
               AND u.activo = true
-            `,
-            [email]
-        );
+        `, [email]);
 
         const u = rows[0];
 
@@ -284,7 +294,6 @@ module.exports = function buildRouter(io) {
             !await bcrypt.compare(clave, u.password_hash)
         ) {
             registro.cantidad++;
-
             intentos.set(ip, registro);
 
             fail(401, 'Correo o contraseña incorrectos.');
@@ -317,7 +326,6 @@ module.exports = function buildRouter(io) {
 
         return res.json({
             user: req.session.user,
-
             redirect: u.rol === 'ADMIN'
                 ? '/dashboard'
                 : '/en-vivo'
@@ -370,7 +378,6 @@ module.exports = function buildRouter(io) {
         }
 
         req.user = user;
-
         next();
     }));
 
@@ -384,17 +391,17 @@ module.exports = function buildRouter(io) {
         next();
     }
 
+    // ==================================
+    // AUTOCOMPLETADO DE DIRECCIONES
+    // ==================================
+
     let consultasGeo = [];
 
     router.get(
         '/geo/sugerencias',
         admin,
-
         wrap(async (req, res) => {
-
-            const q = String(
-                req.query.q || ''
-            ).trim();
+            const q = String(req.query.q || '').trim();
 
             if (q.length < 3 || q.length > 160) {
                 return res.json([]);
@@ -406,7 +413,6 @@ module.exports = function buildRouter(io) {
                 fecha => ahora - fecha < 60000
             );
 
-            // Limite global de nuestra aplicacion.
             if (consultasGeo.length >= 30) {
                 return res.status(429).json({
                     error: 'Límite temporal de búsqueda alcanzado.'
@@ -416,17 +422,12 @@ module.exports = function buildRouter(io) {
             consultasGeo.push(ahora);
 
             try {
-                const resultados =
-                    await sugerirDirecciones(q);
+                const resultados = await sugerirDirecciones(q);
 
                 return res.json(resultados);
 
             } catch (error) {
-
-                console.error(
-                    '[GEO]',
-                    error.message
-                );
+                console.error('[GEO]', error.message);
 
                 return res.status(503).json({
                     error: 'Buscador temporalmente no disponible. Puedes escribir la dirección manualmente.'
@@ -487,14 +488,40 @@ module.exports = function buildRouter(io) {
             ON remitente.id = cl.usuario_id
     `;
 
-    function enriquecer(envio) {
-        const segundos = calcularETA(envio);
+    // ==================================
+    // RESPUESTA SEGUN EL ROL
+    // ==================================
+
+    function enriquecer(envio, req) {
+
+        // El administrador conserva toda la informacion GPS.
+
+        if (req.user.rol === 'ADMIN') {
+            const segundos = calcularETA(envio);
+
+            return {
+                ...envio,
+                eta: segundos,
+                eta_demo_segundos: segundos,
+                gps_simulado: envio.fuente === 'MANUAL'
+            };
+        }
+
+        // El cliente solo recibe informacion logistica.
+        // No se incluyen coordenadas, conductor, placa,
+        // velocidad, rumbo, ruta ni ultima posicion.
 
         return {
-            ...envio,
-            eta: segundos,
-            eta_demo_segundos: segundos,
-            gps_simulado: envio.fuente === 'MANUAL'
+            codigo: envio.codigo,
+            descripcion: envio.descripcion,
+            origen: envio.origen,
+            destino: envio.destino,
+            peso_kg: envio.peso_kg,
+            estado: envio.estado,
+            cliente_nombre: envio.cliente_nombre,
+            destinatario_nombre: envio.destinatario_nombre,
+            fecha_admision: envio.fecha_admision,
+            fecha_entrega: envio.fecha_entrega
         };
     }
 
@@ -517,7 +544,7 @@ module.exports = function buildRouter(io) {
             );
         }
 
-        return enriquecer(rows[0]);
+        return enriquecer(rows[0], req);
     }
 
     // ==================================
@@ -536,12 +563,17 @@ module.exports = function buildRouter(io) {
             [filtro(req)]
         );
 
-        res.json(rows.map(enriquecer));
+        res.json(
+            rows.map(envio => enriquecer(envio, req))
+        );
     }));
+
+    // ==================================
+    // CONSULTAR ENCOMIENDA
+    // ==================================
 
     router.get(
         '/encomiendas/:codigo',
-
         wrap(async (req, res) => {
             const envio = await obtenerEnvio(
                 req,
@@ -553,19 +585,18 @@ module.exports = function buildRouter(io) {
     );
 
     // ==================================
-    // HISTORIAL GPS
+    // HISTORIAL GPS - SOLO ADMINISTRADOR
     // ==================================
 
     router.get(
         '/encomiendas/:codigo/historial',
-
+        admin,
         wrap(async (req, res) => {
             const code = codigo(req.params.codigo);
 
             await obtenerEnvio(req, code);
 
-            const { rows } = await db.query(
-                `
+            const { rows } = await db.query(`
                 SELECT
                     ST_Y(p.geom) AS lat,
                     ST_X(p.geom) AS lng,
@@ -577,27 +608,21 @@ module.exports = function buildRouter(io) {
                 JOIN encomiendas e
                     ON e.id = p.encomienda_id
                 WHERE e.codigo = $1
-                  AND (
-                    $2::int IS NULL
-                    OR e.cliente_id = $2
-                  )
                 ORDER BY p.fecha_gps DESC, p.id DESC
                 LIMIT 500
-                `,
-                [code, filtro(req)]
-            );
+            `, [code]);
 
             res.json(rows.reverse());
         })
     );
 
     // ==================================
-    // RUTA PLANIFICADA OPENROUTESERVICE
+    // RUTA GPS - SOLO ADMINISTRADOR
     // ==================================
 
     router.get(
         '/encomiendas/:codigo/ruta-demo',
-
+        admin,
         wrap(async (req, res) => {
             const envio = await obtenerEnvio(
                 req,
@@ -606,19 +631,16 @@ module.exports = function buildRouter(io) {
 
             const ruta = obtenerRutaDemo(envio);
 
-           return res.json(
-            obtenerRutaDemo(envio)
-        );
+            return res.json(ruta);
         })
     );
 
     // ==================================
-    // GENERAR QR REAL
+    // GENERAR QR
     // ==================================
 
     router.get(
         '/encomiendas/:codigo/qr',
-
         wrap(async (req, res) => {
             const envio = await obtenerEnvio(
                 req,
@@ -638,10 +660,7 @@ module.exports = function buildRouter(io) {
     // ==================================
 
     router.post('/qr/escanear', wrap(async (req, res) => {
-        const contenido = texto(
-            req.body?.contenido,
-            2048
-        );
+        const contenido = texto(req.body?.contenido, 2048);
 
         const code = interpretarQR(contenido);
 
@@ -684,31 +703,25 @@ module.exports = function buildRouter(io) {
             fail(400, 'Peso inválido.');
         }
 
-        const { rows: clientes } = await db.query(
-            `
+        const { rows: clientes } = await db.query(`
             SELECT c.usuario_id
             FROM clientes c
             JOIN usuarios u ON u.id = c.usuario_id
             WHERE c.usuario_id = $1
               AND u.activo = true
-            `,
-            [cliente]
-        );
+        `, [cliente]);
 
         if (!clientes.length) {
             fail(400, 'Cliente no disponible.');
         }
 
         if (vehiculo) {
-            const { rows } = await db.query(
-                `
+            const { rows } = await db.query(`
                 SELECT id
                 FROM vehiculos
                 WHERE id = $1
                   AND activo = true
-                `,
-                [vehiculo]
-            );
+            `, [vehiculo]);
 
             if (!rows.length) {
                 fail(400, 'Vehículo no disponible.');
@@ -716,15 +729,12 @@ module.exports = function buildRouter(io) {
         }
 
         if (conductor) {
-            const { rows } = await db.query(
-                `
+            const { rows } = await db.query(`
                 SELECT id, vehiculo_id
                 FROM conductores
                 WHERE id = $1
                   AND activo = true
-                `,
-                [conductor]
-            );
+            `, [conductor]);
 
             if (!rows.length) {
                 fail(400, 'Conductor no disponible.');
@@ -732,7 +742,7 @@ module.exports = function buildRouter(io) {
 
             if (
                 vehiculo &&
-                rows[0].vehiculo_id !== vehiculo
+                Number(rows[0].vehiculo_id) !== vehiculo
             ) {
                 fail(
                     400,
@@ -741,10 +751,17 @@ module.exports = function buildRouter(io) {
             }
         }
 
+        const origen = texto(body.origen, 80);
+        const destino = texto(body.destino, 80);
+
+        if (origen.toLowerCase() === destino.toLowerCase()) {
+            fail(400, 'El origen y destino deben ser diferentes.');
+        }
+
         return [
             texto(body.descripcion, 1000, false),
-            texto(body.origen, 80),
-            texto(body.destino, 80),
+            origen,
+            destino,
             peso,
             texto(body.destinatario_nombre, 120),
             texto(body.destinatario_telefono, 15),
@@ -755,45 +772,106 @@ module.exports = function buildRouter(io) {
     }
 
     // ==================================
-    // REGISTRAR ENCOMIENDA
+    // REGISTRAR ENCOMIENDA + BOLETA PDF
     // ==================================
 
     router.post(
         '/encomiendas',
         admin,
-
         wrap(async (req, res) => {
-            const code = codigo(req.body.codigo);
             const datos = await datosEnvio(req.body);
+            const client = await db.connect();
 
-            await db.query(
-                `
-                INSERT INTO encomiendas (
-                    codigo,
-                    descripcion,
-                    origen,
-                    destino,
-                    peso_kg,
-                    destinatario_nombre,
-                    destinatario_telefono,
-                    cliente_id,
-                    conductor_id,
-                    vehiculo_id
-                )
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-                `,
-                [code, ...datos]
-            );
+            let code = null;
+            let envio = null;
+            let respuesta = null;
+
+            try {
+                await client.query('BEGIN');
+
+                // Generacion automatica del codigo.
+                // No utiliza req.body.codigo.
+
+                for (let intento = 0; intento < 12; intento++) {
+                    const candidato = generarCodigoEncomienda();
+
+                    const resultado = await client.query(`
+                        INSERT INTO encomiendas (
+                            codigo,
+                            descripcion,
+                            origen,
+                            destino,
+                            peso_kg,
+                            destinatario_nombre,
+                            destinatario_telefono,
+                            cliente_id,
+                            conductor_id,
+                            vehiculo_id
+                        )
+                        VALUES (
+                            $1, $2, $3, $4, $5,
+                            $6, $7, $8, $9, $10
+                        )
+                        ON CONFLICT (codigo)
+                        DO NOTHING
+                        RETURNING codigo
+                    `, [candidato, ...datos]);
+
+                    if (resultado.rowCount > 0) {
+                        code = resultado.rows[0].codigo;
+                        break;
+                    }
+                }
+
+                if (!code) {
+                    fail(503, 'No se pudo generar un código único.');
+                }
+
+                const { rows } = await client.query(
+                    consultaEnvios + `
+                        WHERE e.codigo = $1
+                    `,
+                    [code]
+                );
+
+                if (!rows.length) {
+                    fail(500, 'No se pudo recuperar la encomienda.');
+                }
+
+                envio = rows[0];
+
+                // Generar la boleta exclusivamente en memoria.
+
+                const pdf = await generarBoleta(envio);
+
+                respuesta = {
+                    ...enriquecer(envio, req),
+                    boleta_pdf: pdf.toString('base64')
+                };
+
+                await client.query('COMMIT');
+
+            } catch (error) {
+                await client.query('ROLLBACK')
+                    .catch(console.error);
+
+                throw error;
+
+            } finally {
+                client.release();
+            }
+
+            // Notificar el nuevo registro.
+            // No se envian posiciones GPS.
 
             io.to('admin')
-                .to(`cliente:${datos[6]}`)
+                .to(`cliente:${envio.cliente_id}`)
                 .emit('encomienda:actualizada', {
-                    codigo: code
+                    codigo: code,
+                    estado: envio.estado
                 });
 
-            res.status(201).json(
-                await obtenerEnvio(req, code)
-            );
+            return res.status(201).json(respuesta);
         })
     );
 
@@ -804,26 +882,18 @@ module.exports = function buildRouter(io) {
     router.put(
         '/encomiendas/:codigo',
         admin,
-
         wrap(async (req, res) => {
             const code = codigo(req.params.codigo);
 
-            const anterior = await obtenerEnvio(
-                req,
-                code
-            );
+            const anterior = await obtenerEnvio(req, code);
 
             if (anterior.estado !== 'REGISTRADA') {
-                fail(
-                    409,
-                    'Solo se editan encomiendas registradas.'
-                );
+                fail(409, 'Solo se editan encomiendas registradas.');
             }
 
             const datos = await datosEnvio(req.body);
 
-            const result = await db.query(
-                `
+            const result = await db.query(`
                 UPDATE encomiendas
                 SET
                     descripcion = $1,
@@ -837,9 +907,7 @@ module.exports = function buildRouter(io) {
                     vehiculo_id = $9
                 WHERE codigo = $10
                   AND estado = 'REGISTRADA'
-                `,
-                [...datos, code]
-            );
+            `, [...datos, code]);
 
             if (!result.rowCount) {
                 fail(409, 'La encomienda cambió de estado.');
@@ -863,7 +931,6 @@ module.exports = function buildRouter(io) {
     router.patch(
         '/encomiendas/:codigo/estado',
         admin,
-
         wrap(async (req, res) => {
             const code = codigo(req.params.codigo);
 
@@ -884,21 +951,17 @@ module.exports = function buildRouter(io) {
             }
 
             const client = await db.connect();
-
             let envio;
 
             try {
                 await client.query('BEGIN');
 
-                const { rows } = await client.query(
-                    `
+                const { rows } = await client.query(`
                     SELECT *
                     FROM encomiendas
                     WHERE codigo = $1
                     FOR UPDATE
-                    `,
-                    [code]
-                );
+                `, [code]);
 
                 envio = rows[0];
 
@@ -911,10 +974,7 @@ module.exports = function buildRouter(io) {
                         !transiciones[envio.estado]
                             ?.includes(nuevo)
                     ) {
-                        fail(
-                            409,
-                            'Cambio de estado no permitido.'
-                        );
+                        fail(409, 'Cambio de estado no permitido.');
                     }
 
                     if (nuevo === 'EN_RUTA') {
@@ -922,14 +982,10 @@ module.exports = function buildRouter(io) {
                             !envio.conductor_id ||
                             !envio.vehiculo_id
                         ) {
-                            fail(
-                                409,
-                                'Asigne un conductor y vehículo.'
-                            );
+                            fail(409, 'Asigne un conductor y vehículo.');
                         }
 
-                        const transporte = await client.query(
-                            `
+                        const transporte = await client.query(`
                             SELECT c.id
                             FROM conductores c
                             JOIN vehiculos v
@@ -938,12 +994,10 @@ module.exports = function buildRouter(io) {
                               AND v.id = $2
                               AND c.activo = true
                               AND v.activo = true
-                            `,
-                            [
-                                envio.conductor_id,
-                                envio.vehiculo_id
-                            ]
-                        );
+                        `, [
+                            envio.conductor_id,
+                            envio.vehiculo_id
+                        ]);
 
                         if (!transporte.rowCount) {
                             fail(
@@ -953,22 +1007,17 @@ module.exports = function buildRouter(io) {
                         }
                     }
 
-                    await client.query(
-                        `
+                    await client.query(`
                         UPDATE encomiendas
                         SET
                             estado = $1::varchar(20),
-
                             fecha_entrega = CASE
                                 WHEN $1::varchar(20) = 'ENTREGADA'
                                     THEN NOW()
                                 ELSE fecha_entrega
                             END
-
                         WHERE id = $2::integer
-                        `,
-                        [nuevo, envio.id]
-                    );
+                    `, [nuevo, envio.id]);
                 }
 
                 await client.query('COMMIT');
@@ -1005,8 +1054,7 @@ module.exports = function buildRouter(io) {
     // ==================================
 
     router.get('/clientes', admin, wrap(async (req, res) => {
-        const { rows } = await db.query(
-            `
+        const { rows } = await db.query(`
             SELECT
                 u.id,
                 u.nombres,
@@ -1019,8 +1067,7 @@ module.exports = function buildRouter(io) {
             FROM clientes c
             JOIN usuarios u ON u.id = c.usuario_id
             ORDER BY u.id DESC
-            `
-        );
+        `);
 
         res.json(rows);
     }));
@@ -1064,8 +1111,7 @@ module.exports = function buildRouter(io) {
             await client.query('BEGIN');
 
             if (!id) {
-                const { rows } = await client.query(
-                    `
+                const { rows } = await client.query(`
                     INSERT INTO usuarios (
                         rol_id,
                         nombres,
@@ -1078,24 +1124,18 @@ module.exports = function buildRouter(io) {
                     )
                     VALUES (2,$1,$2,$3,$4,$5,$6,$7)
                     RETURNING id
-                    `,
-                    [...datos, hash, activo ?? true]
-                );
+                `, [...datos, hash, activo ?? true]);
 
-                await client.query(
-                    `
+                await client.query(`
                     INSERT INTO clientes (
                         usuario_id,
                         ruc
                     )
                     VALUES ($1,$2)
-                    `,
-                    [rows[0].id, ruc]
-                );
+                `, [rows[0].id, ruc]);
 
             } else {
-                const result = await client.query(
-                    `
+                const result = await client.query(`
                     UPDATE usuarios
                     SET
                         nombres = $1,
@@ -1103,35 +1143,27 @@ module.exports = function buildRouter(io) {
                         dni = $3,
                         email = $4,
                         telefono = $5,
-
                         password_hash = COALESCE(
                             $6,
                             password_hash
                         ),
-
                         activo = COALESCE(
                             $7::boolean,
                             activo
                         )
-
                     WHERE id = $8
                       AND rol_id = 2
-                    `,
-                    [...datos, hash, activo, id]
-                );
+                `, [...datos, hash, activo, id]);
 
                 if (!result.rowCount) {
                     fail(404, 'Cliente no encontrado.');
                 }
 
-                await client.query(
-                    `
+                await client.query(`
                     UPDATE clientes
                     SET ruc = $1
                     WHERE usuario_id = $2
-                    `,
-                    [ruc, id]
-                );
+                `, [ruc, id]);
             }
 
             await client.query('COMMIT');
@@ -1156,17 +1188,9 @@ module.exports = function buildRouter(io) {
         }
     }
 
-    router.post(
-        '/clientes',
-        admin,
-        wrap(guardarCliente)
-    );
+    router.post('/clientes', admin, wrap(guardarCliente));
 
-    router.put(
-        '/clientes/:id',
-        admin,
-        wrap(guardarCliente)
-    );
+    router.put('/clientes/:id', admin, wrap(guardarCliente));
 
     // ==================================
     // CONFIGURACION DE CATALOGOS
@@ -1222,7 +1246,6 @@ module.exports = function buildRouter(io) {
         router.get(
             '/' + tabla,
             admin,
-
             wrap(async (req, res) => {
                 const { rows } = await db.query(
                     `SELECT * FROM ${tabla} ORDER BY id DESC`
@@ -1235,7 +1258,6 @@ module.exports = function buildRouter(io) {
         router.post(
             '/' + tabla,
             admin,
-
             wrap(async (req, res) => {
                 const valores = config.valores(req.body);
 
@@ -1244,24 +1266,19 @@ module.exports = function buildRouter(io) {
                     'activo'
                 ];
 
-                valores.push(
-                    booleano(req.body.activo)
-                );
+                valores.push(booleano(req.body.activo));
 
                 const params = valores.map(
                     (_, i) => `$${i + 1}`
                 ).join(',');
 
-                const { rows } = await db.query(
-                    `
+                const { rows } = await db.query(`
                     INSERT INTO ${tabla} (
                         ${columnas.join(',')}
                     )
                     VALUES (${params})
                     RETURNING *
-                    `,
-                    valores
-                );
+                `, valores);
 
                 res.status(201).json(rows[0]);
             })
@@ -1270,13 +1287,9 @@ module.exports = function buildRouter(io) {
         router.put(
             '/' + tabla + '/:id',
             admin,
-
             wrap(async (req, res) => {
                 const id = entero(req.params.id);
-
-                const valores = config.valores(
-                    req.body
-                );
+                const valores = config.valores(req.body);
 
                 const activo = req.body.activo === undefined
                     ? null
@@ -1287,28 +1300,21 @@ module.exports = function buildRouter(io) {
                     : 'vehiculo_id';
 
                 if (activo === false) {
-                    const { rowCount } = await db.query(
-                        `
+                    const { rowCount } = await db.query(`
                         SELECT id
                         FROM encomiendas
                         WHERE ${fk} = $1
                           AND estado IN ('EN_RUTA','INCIDENCIA')
                         LIMIT 1
-                        `,
-                        [id]
-                    );
+                    `, [id]);
 
                     if (rowCount) {
-                        fail(
-                            409,
-                            'El registro tiene encomiendas activas.'
-                        );
+                        fail(409, 'El registro tiene encomiendas activas.');
                     }
                 }
 
                 if (tabla === 'conductores') {
-                    const { rows } = await db.query(
-                        `
+                    const { rows } = await db.query(`
                         SELECT e.id
                         FROM encomiendas e
                         JOIN conductores c
@@ -1317,15 +1323,10 @@ module.exports = function buildRouter(io) {
                           AND e.estado IN ('EN_RUTA','INCIDENCIA')
                           AND c.vehiculo_id IS DISTINCT FROM $2::int
                         LIMIT 1
-                        `,
-                        [id, valores[7]]
-                    );
+                    `, [id, valores[7]]);
 
                     if (rows.length) {
-                        fail(
-                            409,
-                            'El conductor tiene encomiendas activas.'
-                        );
+                        fail(409, 'El conductor tiene encomiendas activas.');
                     }
                 }
 
@@ -1336,8 +1337,7 @@ module.exports = function buildRouter(io) {
                 const indiceActivo = valores.length + 1;
                 const indiceId = valores.length + 2;
 
-                const { rows } = await db.query(
-                    `
+                const { rows } = await db.query(`
                     UPDATE ${tabla}
                     SET
                         ${columnas},
@@ -1347,9 +1347,7 @@ module.exports = function buildRouter(io) {
                         )
                     WHERE id = $${indiceId}
                     RETURNING *
-                    `,
-                    [...valores, activo, id]
-                );
+                `, [...valores, activo, id]);
 
                 if (!rows.length) {
                     fail(404, 'Registro no encontrado.');
