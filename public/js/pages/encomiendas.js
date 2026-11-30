@@ -1,6 +1,7 @@
 
 import { api } from '../core/api.js';
 import { esAdmin } from '../core/auth.js';
+import { descargarBoleta } from '../core/boleta.js';
 
 import {
     $,
@@ -68,13 +69,14 @@ export function cambiarEstado(envio, recargar) {
             <div class="notice notice-info">
 
                 Estado actual:
+
                 <strong>
                     ${esc(etiquetas[envio.estado] || envio.estado)}
                 </strong>
 
                 <p>
                     ${envio.estado === 'REGISTRADA'
-                        ? 'Al despachar la encomienda comenzará el seguimiento GPS simulado.'
+                        ? 'Al despachar la encomienda comenzará el monitoreo GPS interno.'
                         : 'Selecciona el nuevo estado de la encomienda.'}
                 </p>
 
@@ -115,6 +117,7 @@ export function cambiarEstado(envio, recargar) {
 // ======================================
 
 export default async function encomiendasPage() {
+
     let rows = lista(
         await api('/encomiendas')
     );
@@ -129,28 +132,34 @@ export default async function encomiendasPage() {
 
             admin
                 ? 'Registra, asigna y controla las operaciones de envío.'
-                : 'Consulta el estado y recorrido de tus encomiendas.',
+                : 'Consulta el estado de tus encomiendas.',
 
             admin
                 ? `
                     <button id="nuevo-envio"
                             class="btn btn-primary">
+
                         + Nueva encomienda
+
                     </button>
                 `
                 : ''
         )}
 
         <div id="resumen-envios"
-             class="grid-4"></div>
+             class="grid-4">
+        </div>
 
         <section class="card mt-30">
 
             <div class="page-heading">
+
                 <h2>Listado de encomiendas</h2>
 
                 <span id="cantidad-envios"
-                      class="badge"></span>
+                      class="badge">
+                </span>
+
             </div>
 
             <div class="search-row">
@@ -185,7 +194,8 @@ export default async function encomiendasPage() {
             </div>
 
             <div id="registros"
-                 class="mt-20"></div>
+                 class="mt-20">
+            </div>
 
         </section>
     `);
@@ -195,6 +205,7 @@ export default async function encomiendasPage() {
     // ==================================
 
     function pintarResumen() {
+
         const indicadores = [
             ['REGISTRADA', 'Registradas', 'purple'],
             ['EN_RUTA', 'En ruta', 'blue'],
@@ -204,6 +215,7 @@ export default async function encomiendasPage() {
 
         $('resumen-envios').innerHTML =
             indicadores.map(([estado, label, color]) => `
+
                 <article class="card metric accent-${color}">
 
                     <span>${label}</span>
@@ -215,6 +227,7 @@ export default async function encomiendasPage() {
                     </strong>
 
                 </article>
+
             `).join('');
     }
 
@@ -223,6 +236,7 @@ export default async function encomiendasPage() {
     // ==================================
 
     function pintar() {
+
         const filtro = $('filtro')
             .value
             .trim()
@@ -242,6 +256,7 @@ export default async function encomiendasPage() {
             `${data.length} registros`;
 
         $('registros').innerHTML = tabla(
+
             [
                 'Código',
                 'Recorrido',
@@ -259,7 +274,9 @@ export default async function encomiendasPage() {
                     </td>
 
                     <td>
+
                         <div class="shipment-route">
+
                             <strong>
                                 ${esc(e.origen)}
                             </strong>
@@ -267,13 +284,17 @@ export default async function encomiendasPage() {
                             <small>
                                 → ${esc(e.destino)}
                             </small>
+
                         </div>
+
                     </td>
 
                     <td>
+
                         ${e.peso_kg != null
                             ? `${esc(e.peso_kg)} kg`
                             : '—'}
+
                     </td>
 
                     <td>
@@ -292,22 +313,30 @@ export default async function encomiendasPage() {
                                href="/${admin
                                    ? 'qr'
                                    : 'rastrear'}?codigo=${enc(e.codigo)}">
-                                QR
+
+                                ${admin ? 'QR' : 'Ver envío'}
+
                             </a>
 
-                            <a class="btn btn-green btn-small"
-                               href="/${admin
-                                   ? 'monitoreo'
-                                   : 'en-vivo'}?codigo=${enc(e.codigo)}">
-                                GPS
-                            </a>
+                            ${admin ? `
+
+                                <a class="btn btn-green btn-small"
+                                   href="/monitoreo?codigo=${enc(e.codigo)}">
+
+                                    GPS
+
+                                </a>
+
+                            ` : ''}
 
                             ${admin && e.estado === 'REGISTRADA'
                                 ? `
                                     <button
                                         data-edit="${esc(e.codigo)}"
                                         class="btn btn-outline btn-small">
+
                                         Editar
+
                                     </button>
                                 `
                                 : ''}
@@ -317,7 +346,9 @@ export default async function encomiendasPage() {
                                     <button
                                         data-state="${esc(e.codigo)}"
                                         class="btn btn-primary btn-small">
+
                                         Estado
+
                                     </button>
                                 `
                                 : ''}
@@ -336,6 +367,7 @@ export default async function encomiendasPage() {
     // ==================================
 
     async function recargar() {
+
         rows = lista(
             await api('/encomiendas')
         );
@@ -355,6 +387,7 @@ export default async function encomiendasPage() {
         required = false
     ) {
         return [
+
             [
                 '',
                 required
@@ -367,7 +400,10 @@ export default async function encomiendasPage() {
                     x.activo ||
                     String(x.id) === String(selected)
                 )
-                .map(x => [x.id, label(x)])
+                .map(x => [
+                    x.id,
+                    label(x)
+                ])
         ];
     }
 
@@ -376,6 +412,7 @@ export default async function encomiendasPage() {
     // ==================================
 
     async function editar(row = {}) {
+
         if (!admin) return;
 
         const [
@@ -390,30 +427,65 @@ export default async function encomiendasPage() {
 
         const fields = [
 
+            // ==================================
+            // CODIGO AUTOMATICO
+            // ==================================
+
             row.codigo
 
                 ? `
                     <div class="field field-full">
-                        <span class="badge">
-                            ${esc(row.codigo)}
-                        </span>
+
+                        <div class="notice notice-info">
+
+                            Código de seguimiento:
+
+                            <strong>
+                                ${esc(row.codigo)}
+                            </strong>
+
+                        </div>
+
                     </div>
                 `
 
-                : campo(
-                    'codigo',
-                    'Código de seguimiento',
-                    '',
-                    'text',
-                    true
-                ),
+                : `
+                    <div class="field field-full">
+
+                        <div class="notice notice-info">
+
+                            <strong>
+                                Código de seguimiento automático
+                            </strong>
+
+                            <p>
+                                El sistema generará un código
+                                único de 6 caracteres al registrar
+                                la encomienda.
+                            </p>
+
+                            <p>
+                                La constancia de envío en PDF
+                                se descargará automáticamente.
+                            </p>
+
+                        </div>
+
+                    </div>
+                `,
+
+            // ==================================
+            // INFORMACION DEL RECORRIDO
+            // ==================================
 
             `
                 <div class="field field-full">
 
                     <div class="notice notice-info">
 
-                        <strong>Información del recorrido</strong>
+                        <strong>
+                            Información del recorrido
+                        </strong>
 
                         <p>
                             Escribe ciudades o direcciones públicas
@@ -519,8 +591,11 @@ export default async function encomiendasPage() {
         ].join('');
 
         let nuevoCodigo = null;
+        let errorDescarga = null;
+        let guardando = false;
 
         formularioModal(
+
             row.codigo
                 ? 'Editar encomienda'
                 : 'Registrar encomienda',
@@ -528,103 +603,172 @@ export default async function encomiendasPage() {
             fields,
 
             async body => {
-                normalizarDirecciones(body);
 
-                if (
-                    body.origen.length > 80 ||
-                    body.destino.length > 80
-                ) {
+                if (guardando) {
                     throw new Error(
-                        'Origen y destino no deben superar los 80 caracteres.'
+                        'El registro ya se está procesando.'
                     );
                 }
 
-                if (
-                    body.origen.toLowerCase() ===
-                    body.destino.toLowerCase()
-                ) {
-                    throw new Error(
-                        'El origen y destino deben ser diferentes.'
-                    );
-                }
+                guardando = true;
 
-                const peso = Number(body.peso_kg);
+                try {
 
-                if (!Number.isFinite(peso) || peso <= 0) {
-                    throw new Error(
-                        'Ingresa un peso válido.'
-                    );
-                }
+                    // ==================================
+                    // VALIDAR DIRECCIONES
+                    // ==================================
 
-                if (!row.codigo) {
-                    body.codigo = String(body.codigo || '')
-                        .trim()
-                        .toUpperCase();
+                    normalizarDirecciones(body);
 
-                    if (
-                        !/^[A-Z0-9-]{1,20}$/
-                            .test(body.codigo)
-                    ) {
+                    if (!body.origen || !body.destino) {
                         throw new Error(
-                            'Código de seguimiento inválido.'
+                            'Completa el origen y destino.'
                         );
                     }
-                }
 
-                const resultado = await api(
+                    if (
+                        body.origen.length > 80 ||
+                        body.destino.length > 80
+                    ) {
+                        throw new Error(
+                            'Origen y destino no deben superar los 80 caracteres.'
+                        );
+                    }
 
-                    row.codigo
-                        ? `/encomiendas/${enc(row.codigo)}`
-                        : '/encomiendas',
+                    if (
+                        body.origen.toLowerCase() ===
+                        body.destino.toLowerCase()
+                    ) {
+                        throw new Error(
+                            'El origen y destino deben ser diferentes.'
+                        );
+                    }
 
-                    row.codigo
-                        ? 'PUT'
-                        : 'POST',
+                    // ==================================
+                    // VALIDAR PESO
+                    // ==================================
 
-                    body
-                );
+                    const peso = Number(body.peso_kg);
 
-                if (!row.codigo) {
-                    nuevoCodigo =
-                        resultado?.codigo || body.codigo;
+                    if (
+                        !Number.isFinite(peso) ||
+                        peso <= 0 ||
+                        peso > 999999.99
+                    ) {
+                        throw new Error(
+                            'Ingresa un peso válido.'
+                        );
+                    }
+
+                    // El codigo no se envia manualmente.
+
+                    delete body.codigo;
+
+                    // ==================================
+                    // EDITAR ENCOMIENDA EXISTENTE
+                    // ==================================
+
+                    if (row.codigo) {
+
+                        return await api(
+                            `/encomiendas/${enc(row.codigo)}`,
+                            'PUT',
+                            body
+                        );
+
+                    }
+
+                    // ==================================
+                    // REGISTRAR NUEVA ENCOMIENDA
+                    // ==================================
+
+                    const resultado = await api(
+                        '/encomiendas',
+                        'POST',
+                        body
+                    );
+
+                    nuevoCodigo = resultado.codigo;
+
+                    // ==================================
+                    // DESCARGAR BOLETA PDF
+                    // ==================================
+
+                    try {
+
+                        descargarBoleta(resultado);
+
+                    } catch (error) {
+
+                        console.error(
+                            '[BOLETA PDF]',
+                            error.message
+                        );
+
+                        errorDescarga =
+                            'La encomienda fue registrada correctamente, ' +
+                            'pero no se pudo descargar la boleta. Código: ' +
+                            nuevoCodigo;
+
+                        // No lanzar nuevamente el error,
+                        // porque la encomienda ya existe.
+
+                    }
+
+                    return resultado;
+
+                } finally {
+
+                    guardando = false;
+
                 }
             },
 
-            async () => {
-                if (nuevoCodigo) {
-                    location.assign(
-                        `/qr?codigo=${enc(nuevoCodigo)}`
-                    );
+            // ==================================
+            // DESPUES DE GUARDAR
+            // ==================================
 
-                    return;
-                }
+            async () => {
 
                 await recargar();
+
+                if (nuevoCodigo) {
+
+                    if (errorDescarga) {
+
+                        toast(errorDescarga, true);
+
+                    } else {
+
+                        toast(
+                            `Encomienda registrada: ${nuevoCodigo}. Descarga de boleta iniciada.`
+                        );
+
+                    }
+                }
             }
         );
 
-        activarDirecciones();
+        // ==================================
+        // ACTIVAR AUTOCOMPLETADO
+        // ==================================
 
-        // Limitar los campos según el esquema original.
+        activarDirecciones();
 
         const origen = $('field-origen');
         const destino = $('field-destino');
-        const code = $('field-codigo');
         const peso = $('field-peso_kg');
 
         if (origen) {
             origen.maxLength = 80;
-            origen.placeholder = 'Chiclayo, Lambayeque, Perú';
+            origen.placeholder =
+                'Chiclayo, Lambayeque, Perú';
         }
 
         if (destino) {
             destino.maxLength = 80;
-            destino.placeholder = 'Trujillo, La Libertad, Perú';
-        }
-
-        if (code) {
-            code.maxLength = 20;
-            code.placeholder = 'CIVA-0004';
+            destino.placeholder =
+                'Trujillo, La Libertad, Perú';
         }
 
         if (peso) {
@@ -633,10 +777,12 @@ export default async function encomiendasPage() {
             peso.step = '0.01';
         }
 
-        // Seleccionar automaticamente el vehiculo
-        // asignado al conductor.
+        // ==================================
+        // VEHICULO SEGUN CONDUCTOR
+        // ==================================
 
         on('field-conductor_id', 'change', event => {
+
             const conductor = conductores.find(c =>
                 String(c.id) === event.target.value
             );
@@ -655,6 +801,7 @@ export default async function encomiendasPage() {
             selector.value = disponible
                 ? String(id)
                 : '';
+
         });
     }
 
@@ -666,11 +813,18 @@ export default async function encomiendasPage() {
 
     on('filtro-estado', 'change', pintar);
 
-    on('nuevo-envio', 'click', () => {
-        editar().catch(manejarError);
-    });
+    if (admin) {
+
+        on('nuevo-envio', 'click', () => {
+
+            editar().catch(manejarError);
+
+        });
+
+    }
 
     on('registros', 'click', event => {
+
         if (!admin) return;
 
         const edit = event.target.closest('[data-edit]');
@@ -678,18 +832,23 @@ export default async function encomiendasPage() {
         const state = event.target.closest('[data-state]');
 
         if (edit) {
+
             api(`/encomiendas/${enc(edit.dataset.edit)}`)
                 .then(editar)
                 .catch(manejarError);
+
         }
 
         if (state) {
+
             const row = rows.find(
                 e => e.codigo === state.dataset.state
             );
 
             if (row) {
+
                 cambiarEstado(row, recargar);
+
             }
         }
     });
