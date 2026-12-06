@@ -33,6 +33,88 @@ const clientMenu = [
     ['Rastrear envío', '/rastrear', 'QR']
 ];
 
+// ======================================
+// USUARIO AUTENTICADO - CABECERA PUBLICA
+// ======================================
+
+function botonCuentaPublica() {
+
+    // Sin sesión iniciada.
+
+    if (!usuario?.id) {
+
+        return `
+            <a href="/login"
+               class="btn btn-primary">
+
+                Iniciar sesión
+
+            </a>
+        `;
+    }
+
+    // Con sesión iniciada.
+
+    const nombre = usuario.nombre || 'Usuario';
+
+    const rol = usuario.rol === 'ADMIN'
+        ? 'Administrador'
+        : 'Cliente';
+
+    return `
+        <a href="${inicioUsuario()}"
+           class="public-user-account"
+           title="Ir a mi panel">
+
+            <span class="public-user-avatar">
+
+                <svg width="22"
+                     height="22"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.8"
+                     stroke-linecap="round"
+                     stroke-linejoin="round">
+
+                    <circle cx="12"
+                            cy="8"
+                            r="4"/>
+
+                    <path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2"/>
+
+                </svg>
+
+            </span>
+
+            <span class="public-user-info">
+
+                <strong>
+                    Hola, ${esc(nombre)}
+                </strong>
+
+                <small>
+                    ${rol}
+                </small>
+
+            </span>
+
+            <svg class="public-user-arrow"
+                 width="16"
+                 height="16"
+                 viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="2">
+
+                <path d="m9 18 6-6-6-6"/>
+
+            </svg>
+
+        </a>
+    `;
+}
+
 export function layoutPublico(content) {
     $('app').innerHTML = `
         <header class="navbar">
@@ -50,9 +132,7 @@ export function layoutPublico(content) {
                         </a>
                     `).join('')}
 
-                    <a href="/login" class="btn btn-primary">
-    Iniciar sesión
-</a>
+                    ${botonCuentaPublica()}
                 </nav>
 
             </div>
