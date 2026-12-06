@@ -131,34 +131,83 @@ export default function rastreoPublico() {
 
                     <div class="rt-account">
 
-                        ${usuario?.id
+    ${usuario?.id
 
-                            ? `
-                                <a class="rt-btn rt-primary"
-                                   href="${inicioUsuario()}">
+        ? `
+            <a href="${inicioUsuario()}"
+               class="public-user-account"
+               title="Ir a mi panel">
 
-                                    Ir a mi panel
+                <span class="public-user-avatar">
 
-                                </a>
+                    <svg width="22"
+                         height="22"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.8"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
 
-                                <button id="rt-logout"
-                                        class="rt-btn rt-outline">
+                        <circle cx="12"
+                                cy="8"
+                                r="4"/>
 
-                                    Cerrar sesión
+                        <path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2"/>
 
-                                </button>
-                            `
+                    </svg>
 
-                            : `
-                                <a class="rt-btn rt-primary"
-                                   href="/login?rastreo=1">
+                </span>
 
-                                    Iniciar sesión
+                <span class="public-user-info">
 
-                                </a>
-                            `}
+                    <strong>
 
-                    </div>
+                        Hola, ${esc(usuario.nombre || 'Usuario')}
+
+                    </strong>
+
+                    <small>
+
+                        ${usuario.rol === 'ADMIN'
+                            ? 'Administrador'
+                            : 'Cliente'}
+
+                    </small>
+
+                </span>
+
+                <svg class="public-user-arrow"
+                     width="16"
+                     height="16"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2">
+
+                    <path d="m9 18 6-6-6-6"/>
+
+                </svg>
+
+            </a>
+
+            <button id="rt-logout"
+                    class="rt-btn rt-outline">
+
+                Cerrar sesión
+
+            </button>
+        `
+
+        : `
+            <a class="rt-btn rt-primary"
+               href="/login?rastreo=1">
+
+                Iniciar sesión
+
+            </a>
+        `}
+</div>
 
                 </div>
 
