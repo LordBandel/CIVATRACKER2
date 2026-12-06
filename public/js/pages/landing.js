@@ -43,9 +43,24 @@ export default function landing() {
                             Rastrear tu envío →
                         </a>
 
-                        <a href="/login" class="btn btn-outline">
-    Iniciar sesión
-</a>
+                        ${usuario?.id
+    ? `
+        <a href="${inicioUsuario()}"
+           class="btn btn-outline">
+
+            Ir a mi panel →
+
+        </a>
+    `
+    : `
+        <a href="/login"
+           class="btn btn-outline">
+
+            Iniciar sesión
+
+        </a>
+    `
+}
                     </div>
 
                     <div class="actions mt-20">
