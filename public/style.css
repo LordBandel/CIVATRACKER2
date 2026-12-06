@@ -2895,6 +2895,145 @@ dialog:has(.auth-modal) .dialog-header h2 {
 }
 
 
+/* ======================================
+   CIVA TRACKER - USUARIO AUTENTICADO
+====================================== */
+
+a.public-user-account {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 10px;
+    min-height: 46px;
+
+    padding: 7px 13px;
+
+    background: #5b2c83;
+    color: #ffffff;
+
+    border: 1px solid transparent;
+    border-radius: 12px;
+
+    text-decoration: none;
+
+    transition:
+        background 0.2s ease,
+        box-shadow 0.2s ease,
+        transform 0.2s ease;
+}
+
+a.public-user-account:hover {
+    background: #412060;
+    color: #ffffff;
+
+    box-shadow: 0 5px 15px #5b2c8326;
+
+    transform: translateY(-1px);
+}
+
+.public-user-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 36px;
+    height: 36px;
+
+    background: #ffffff24;
+    color: #ffffff;
+
+    border-radius: 50%;
+}
+
+.public-user-avatar svg {
+    width: 21px;
+    height: 21px;
+}
+
+.public-user-info {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+
+    min-width: 0;
+
+    gap: 3px;
+
+    text-align: left;
+    line-height: 1.2;
+}
+
+.public-user-info strong {
+    display: block;
+
+    max-width: 160px;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+
+    color: #ffffff;
+
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.public-user-info small {
+    display: block;
+
+    color: #e8d9f5;
+
+    font-size: 10px;
+    font-weight: 500;
+}
+
+.public-user-arrow {
+    flex-shrink: 0;
+
+    width: 15px;
+    height: 15px;
+
+    color: #ffffff;
+
+    opacity: 0.85;
+}
+
+a.public-user-account:focus-visible {
+    outline: 3px solid #c6a8df;
+    outline-offset: 3px;
+}
+
+/* ======================================
+   RESPONSIVE
+====================================== */
+
+@media (max-width: 768px) {
+
+    a.public-user-account {
+        padding: 7px 10px;
+        gap: 8px;
+    }
+
+    .public-user-avatar {
+        width: 32px;
+        height: 32px;
+    }
+
+    .public-user-info strong {
+        max-width: 125px;
+        font-size: 12px;
+    }
+
+    .public-user-info small {
+        font-size: 10px;
+    }
+}
+
+
+
 
 }
 
